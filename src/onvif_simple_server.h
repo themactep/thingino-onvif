@@ -80,6 +80,9 @@ typedef struct {
     char *move_x;    // Pan movement: fmt(x_value)
     char *move_y;    // Tilt movement: fmt(y_value)
     char *move_both; // Diagonal movement: fmt(x_value, y_value)
+    char *move_x_speed; // ContinuousMove with its velocity: fmt(signed speed 0-1); used instead of move_x when set
+    char *move_y_speed; // fmt(signed speed 0-1); used instead of move_y when set
+    char *move_both_speed; // fmt(signed x speed, signed y speed); used instead of move_both when set
     char *move_in;
     char *move_out;
     char *move_stop;
