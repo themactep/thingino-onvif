@@ -869,6 +869,9 @@ int process_json_conf_file(char *file)
     service_ctx.ptz_node.move_x = NULL;
     service_ctx.ptz_node.move_y = NULL;
     service_ctx.ptz_node.move_both = NULL;
+    service_ctx.ptz_node.move_x_speed = NULL;
+    service_ctx.ptz_node.move_y_speed = NULL;
+    service_ctx.ptz_node.move_both_speed = NULL;
     service_ctx.ptz_node.move_in = NULL;
     service_ctx.ptz_node.move_out = NULL;
     service_ctx.ptz_node.move_stop = NULL;
@@ -1215,6 +1218,9 @@ int process_json_conf_file(char *file)
         get_string_from_json(&(service_ctx.ptz_node.move_x), value, "move_x");
         get_string_from_json(&(service_ctx.ptz_node.move_y), value, "move_y");
         get_string_from_json(&(service_ctx.ptz_node.move_both), value, "move_both");
+        get_string_from_json(&(service_ctx.ptz_node.move_x_speed), value, "move_x_speed");
+        get_string_from_json(&(service_ctx.ptz_node.move_y_speed), value, "move_y_speed");
+        get_string_from_json(&(service_ctx.ptz_node.move_both_speed), value, "move_both_speed");
         get_string_from_json(&(service_ctx.ptz_node.move_in), value, "move_in");
         get_string_from_json(&(service_ctx.ptz_node.move_out), value, "move_out");
         get_string_from_json(&(service_ctx.ptz_node.move_stop), value, "move_stop");
@@ -1703,6 +1709,12 @@ void free_conf_file()
             free(service_ctx.ptz_node.move_in);
         if (service_ctx.ptz_node.move_both != NULL)
             free(service_ctx.ptz_node.move_both);
+        if (service_ctx.ptz_node.move_x_speed != NULL)
+            free(service_ctx.ptz_node.move_x_speed);
+        if (service_ctx.ptz_node.move_y_speed != NULL)
+            free(service_ctx.ptz_node.move_y_speed);
+        if (service_ctx.ptz_node.move_both_speed != NULL)
+            free(service_ctx.ptz_node.move_both_speed);
         if (service_ctx.ptz_node.move_y != NULL)
             free(service_ctx.ptz_node.move_y);
         if (service_ctx.ptz_node.move_x != NULL)

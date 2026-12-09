@@ -75,6 +75,19 @@ static inline const char *ptz_default_relative_pantilt_space(double fov_pan, dou
     return fov_pan > 0.0 && fov_tilt > 0.0 ? PANTILT_RELATIVE_FOV_SPACE_URI : PANTILT_RELATIVE_GENERIC_SPACE_URI;
 }
 
+// The speed a ContinuousMove *_speed command receives: the size of the ONVIF
+// velocity, clamped to the generic space's 0-1, with the sign of the axis's
+// machine-frame value (after reverse and an inverted axis), so the direction
+// matches the plain move_x/move_y/move_both commands.
+static inline double ptz_continuous_speed(double velocity, double machine)
+{
+    double s = velocity < 0.0 ? -velocity : velocity;
+
+    if (s > 1.0)
+        s = 1.0;
+    return machine > 0.0 ? s : machine < 0.0 ? -s : 0.0;
+}
+
 // Zoom template sections – passed as replacements for %ZOOM_*% placeholders.
 // When ptz_supports_zoom() is false, these expand to empty strings.
 // The three zoom defaults go in three places: PTZConfiguration is an

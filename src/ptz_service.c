@@ -1211,6 +1211,7 @@ int ptz_continuous_move()
     const char *y = NULL;
     const char *z = NULL;
     double dx = 0.0, dy = 0.0, dz = 0.0;
+    double vx = 0.0, vy = 0.0; // the ONVIF velocities, for the *_speed commands
     int pantilt_present = 0;
     int zoom_present = 0;
     char sys_command[MAX_LEN];
@@ -1286,6 +1287,10 @@ int ptz_continuous_move()
             if (pan_has || tilt_has) {
                 ptz_apply_reverse(pan_has ? &pan_onvif : NULL, tilt_has ? &tilt_onvif : NULL);
             }
+            if (pan_has)
+                vx = pan_onvif;
+            if (tilt_has)
+                vy = tilt_onvif;
             if (pan_has)
                 dx = ptz_onvif_to_machine_units(pan_onvif,
                                                 service_ctx.ptz_node.min_step_x,
@@ -1365,10 +1370,20 @@ int ptz_continuous_move()
     }
 
     // Execute movement commands based on what's needed
-    if (use_both) {
+    if (has_diagonal && service_ctx.ptz_node.move_both_speed != NULL) {
+        sprintf(sys_command, service_ctx.ptz_node.move_both_speed, ptz_continuous_speed(vx, dx), ptz_continuous_speed(vy, dy));
+        log_debug("PTZ: Executing move_both_speed command: %s", sys_command);
+        run_command_silent(sys_command);
+        ret = 0;
+    } else if (use_both) {
         // Use single command for true diagonal movement
         sprintf(sys_command, service_ctx.ptz_node.move_both, x_target, y_target);
         log_debug("PTZ: Executing move_both command: %s", sys_command);
+        run_command_silent(sys_command);
+        ret = 0;
+    } else if (has_x_only && service_ctx.ptz_node.move_x_speed != NULL) {
+        sprintf(sys_command, service_ctx.ptz_node.move_x_speed, ptz_continuous_speed(vx, dx));
+        log_debug("PTZ: Executing move_x_speed command: %s", sys_command);
         run_command_silent(sys_command);
         ret = 0;
     } else if (has_x_only) {
@@ -1379,6 +1394,11 @@ int ptz_continuous_move()
         }
         sprintf(sys_command, service_ctx.ptz_node.move_x, x_target);
         log_debug("PTZ: Executing move_x command: %s", sys_command);
+        run_command_silent(sys_command);
+        ret = 0;
+    } else if (has_y_only && service_ctx.ptz_node.move_y_speed != NULL) {
+        sprintf(sys_command, service_ctx.ptz_node.move_y_speed, ptz_continuous_speed(vy, dy));
+        log_debug("PTZ: Executing move_y_speed command: %s", sys_command);
         run_command_silent(sys_command);
         ret = 0;
     } else if (has_y_only) {
