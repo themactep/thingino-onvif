@@ -21,6 +21,7 @@
 #include "deviceio_service.h"
 #include "events_service.h"
 #include "fault.h"
+#include "http_digest.h"
 #include "log.h"
 #include "media2_service.h"
 #include "media_service.h"
@@ -413,6 +414,20 @@ int main(int argc, char **argv)
         const char *username_token = get_element("UsernameToken", "Header");
         log_debug("Security header: %s", security_header ? "found" : "not found");
         log_debug("UsernameToken: %s", username_token ? "found" : "not found");
+        /* HTTP digest (Core 5.9.1), the baseline Profiles T and G require;
+         * uhttpd passes the Authorization header as HTTP_AUTHORIZATION. When
+         * a request carries both, the digest is checked first, then the
+         * WS-Security token (Core 5.9.1); either failing refuses it. */
+        const char *authorization = getenv("HTTP_AUTHORIZATION");
+        int has_digest = (authorization != NULL) && (strncasecmp(authorization, "Digest ", 7) == 0);
+
+        if (has_digest) {
+            int stale = 0;
+
+            security.enable = 1;
+            if (http_digest_check(authorization, getenv("REQUEST_METHOD"), getenv("REQUEST_URI"), &stale) != 0)
+                auth_error = stale ? 13 : 14;
+        }
 
         if ((security_header != NULL) && (username_token != NULL)) {
             unsigned char nonce[128];
@@ -506,7 +521,7 @@ int main(int argc, char **argv)
                     }
                 }
             }
-        } else {
+        } else if (!has_digest) {
             auth_error = 11;
         }
 
@@ -631,7 +646,7 @@ int main(int argc, char **argv)
         dispatch_onvif_method(prog_name, method);
     } else {
         log_error("Authentication failed, sending HTTP 401 Unauthorized");
-        send_authentication_error();
+        send_authentication_error_stale(auth_error == 13);
     }
 
     close_xml();

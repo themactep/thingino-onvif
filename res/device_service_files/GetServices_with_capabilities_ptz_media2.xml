@@ -34,12 +34,12 @@
                                       X.509Token="false"
                                       SAMLToken="false"
                                       KerberosToken="false"
-                                      UsernameToken="false"
-                                      HttpDigest="false"
+                                      UsernameToken="true"
+                                      HttpDigest="true"
                                       RELToken="false"
                                       MaxUsers="0"
-                                      MaxUserNameLength="0"
-                                      MaxPasswordLength="0"/>
+                                      MaxUserNameLength="32"
+                                      MaxPasswordLength="64"/>
                         <tds:System DiscoveryResolve="true"
                                     DiscoveryBye="true"
                                     RemoteDiscovery="false"

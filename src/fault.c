@@ -14,6 +14,7 @@
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "http_digest.h"
 #include "log.h"
 #include "onvif_simple_server.h"
 #include "utils.h"
@@ -127,42 +128,50 @@ int send_action_failed_fault(char *service, int code)
     send_fault(service, "Receiver", "ter:Action", "ter:ActionFailed", "Action failed", error_string);
 }
 
-int send_authentication_error()
+/**
+ * The Digest challenge of every 401 (RFC 7616 3.3): MD5, the algorithm
+ * RFC 2617 clients know, with qop=auth; http_digest_check() also takes a
+ * SHA-256 answer. stale=true tells a client its password was right and
+ * only the nonce had expired.
+ */
+static void print_digest_challenge(int stale)
+{
+    char nonce[64];
+
+    if ((service_ctx.username == NULL) || (http_digest_nonce(nonce, sizeof(nonce)) < 0))
+        return;
+    fprintf(stdout,
+            "WWW-Authenticate: Digest realm=\"%s\", qop=\"auth\", algorithm=MD5, nonce=\"%s\"%s\r\n",
+            HTTP_DIGEST_REALM,
+            nonce,
+            stale ? ", stale=true" : "");
+}
+
+/**
+ * HTTP 401 with the ter:NotAuthorized fault (Core 5.11.2.1) and a Digest
+ * challenge, so an HTTP digest client can answer it (Core 5.9.1).
+ */
+int send_authentication_error_stale(int stale)
 {
     long size = cat(NULL, "generic_files/AuthenticationError.xml", 0);
 
-    // Use HTTP 401 Unauthorized for authentication errors (ONVIF standard)
     fprintf(stdout, "Status: 401 Unauthorized\r\n");
+    print_digest_challenge(stale);
     output_http_headers(size);
 
     return cat("stdout", "generic_files/AuthenticationError.xml", 0);
 }
 
+int send_authentication_error()
+{
+    return send_authentication_error_stale(0);
+}
+
 /**
- * Send an HTTP 401 with a Digest WWW-Authenticate header to initiate
- * HTTP Digest authentication. This is useful when a client issues an
- * initial empty POST during digest negotiation; respond with a proper
- * challenge instead of closing the connection.
+ * The answer to an empty POST, which some clients send to start HTTP
+ * Digest negotiation: the same 401 and challenge.
  */
 int send_authentication_challenge()
 {
-    char nonce_raw[UUID_LEN + 1];
-    unsigned long b64sz = 256;
-    char b64nonce[512];
-
-    // Generate a random UUID and base64-encode it for use as nonce
-    gen_uuid(nonce_raw);
-    b64_encode((unsigned char *) nonce_raw, (unsigned int) strlen(nonce_raw), (unsigned char *) b64nonce, &b64sz);
-    if (b64sz >= sizeof(b64nonce))
-        b64sz = sizeof(b64nonce) - 1;
-    b64nonce[b64sz] = '\0';
-
-    long size = cat(NULL, "generic_files/AuthenticationError.xml", 0);
-
-    // Emit 401 status and Digest challenge header (realm chosen as 'ONVIF')
-    fprintf(stdout, "Status: 401 Unauthorized\r\n");
-    fprintf(stdout, "WWW-Authenticate: Digest realm=\"ONVIF\", nonce=\"%s\", algorithm=SHA-1, qop=\"auth\"\r\n", b64nonce);
-    output_http_headers(size);
-
-    return cat("stdout", "generic_files/AuthenticationError.xml", 0);
+    return send_authentication_error_stale(0);
 }
