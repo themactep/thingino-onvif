@@ -40,7 +40,10 @@ Notes:
   when no default route exists.
 - `scopes` is the fixed scope list returned by `GetScopes` and advertised in
   WS-Discovery Hello/ProbeMatches/ResolveMatches. It should contain at least
-  one Profile, hardware and name scope.
+  one Profile, hardware and name scope. A bare `onvif://www.onvif.org/name`
+  or `onvif://www.onvif.org/hardware` (the stock config's) is completed with
+  the host name or the `IMAGE_ID` of `/etc/os-release`; an entry with a value
+  is used as it is.
 - WS-Discovery mode is changed at runtime with `SetDiscoveryMode`; the state
   is kept in `/tmp/onvif_discovery_mode` and defaults to `Discoverable`.
 - `server.username`/`server.password` are only a fallback: by default the

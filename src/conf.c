@@ -18,6 +18,7 @@
 
 #include "log.h"
 #include "onvif_simple_server.h"
+#include "scopes.h"
 #include "utils.h"
 
 #include <errno.h>
@@ -962,9 +963,13 @@ int process_json_conf_file(char *file)
         for (int i = 0; i < array_len; i++) {
             item = get_array_item(value, i);
             if (item && item->type == JSON_STRING) {
+                char filled[256];
                 service_ctx.scopes_num++;
                 service_ctx.scopes = (char **) realloc(service_ctx.scopes, service_ctx.scopes_num * sizeof(char *));
                 const char *str_val = item->value.string;
+                // "onvif://www.onvif.org/name" and ".../hardware" get the device's value
+                if (scope_fill_bare(str_val, OS_RELEASE_FILE, filled, sizeof(filled)))
+                    str_val = filled;
                 service_ctx.scopes[service_ctx.scopes_num - 1] = (char *) malloc((strlen(str_val) + 1) * sizeof(char));
                 strcpy(service_ctx.scopes[service_ctx.scopes_num - 1], str_val);
             }

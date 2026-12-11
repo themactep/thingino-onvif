@@ -15,6 +15,7 @@ OBJECTS_O	 = $(SRC_DIR)/onvif_simple_server.o \
 		   $(SRC_DIR)/fault.o \
 		   $(SRC_DIR)/http_digest.o \
 		   $(SRC_DIR)/conf.o \
+		   $(SRC_DIR)/scopes.o \
 		   $(SRC_DIR)/utils.o \
 		   $(SRC_DIR)/log.o \
 		   $(SRC_DIR)/mxml_wrapper.o \
@@ -24,12 +25,14 @@ OBJECTS_O	 = $(SRC_DIR)/onvif_simple_server.o \
 
 OBJECTS_N	 = $(SRC_DIR)/onvif_notify_server.o \
 		   $(SRC_DIR)/conf.o \
+		   $(SRC_DIR)/scopes.o \
 		   $(SRC_DIR)/utils.o \
 		   $(SRC_DIR)/log.o \
 		   $(SRC_DIR)/mxml_wrapper.o \
 		   $(SRC_DIR)/xml_logger.o
 
 OBJECTS_W	 = $(SRC_DIR)/wsd_simple_server.o \
+		   $(SRC_DIR)/scopes.o \
 		   $(SRC_DIR)/utils.o \
 		   $(SRC_DIR)/log.o \
 		   $(SRC_DIR)/mxml_wrapper.o

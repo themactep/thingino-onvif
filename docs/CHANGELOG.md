@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Completed the stock config's bare `onvif://www.onvif.org/name` and `onvif://www.onvif.org/hardware` scopes with the host name and the `IMAGE_ID` of `/etc/os-release`, in `GetScopes` and WS-Discovery alike; the discovery daemon follows a host name change.
 - Removed the bare `tns1:Device/HardwareFailure` placeholder from the default config and container templates; it had no producer.
 - Added `tests/container_test_events.sh`, wired into `container_test.sh`, with PullPoint and conditional `StorageFailure`/`TemperatureCritical` failure coverage.
 - Fixed the Imaging `GetImagingSettings` and `GetOptions` builders to use the ONVIF 20 element names and extension nesting, including the `NoiseReduction`/`NoiseReductionOptions` `Level` children.
