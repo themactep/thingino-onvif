@@ -1,0 +1,42 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential
+
+      # The events tests move into user and mount namespaces; Ubuntu 24.04
+      # restricts unprivileged user namespaces by default. Lift that, so the
+      # cases run instead of being skipped.
+      - name: Allow unprivileged user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || true
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 2>/dev/null || true
+
+      # build.sh clones and builds jct, mxml and libtomcrypt from scratch,
+      # then the server with them. Nothing is reused from a previous run.
+      - name: Build
+        run: ./build.sh
+
+      - name: Test
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
