@@ -285,6 +285,14 @@ typedef struct {
     char *current_preset_token;
 } imaging_entry_t;
 
+// Recording Search over the recorder's files (search_service.c)
+typedef struct {
+    int enable;
+    char *list;      // shell command: one "<mtime> <size> <path>" line per recorded file
+    int gap;         // seconds: files further apart than this are separate recorded runs
+    int max_segment; // seconds: a file whose name and mtime are further apart had a clock step
+} search_conf_t;
+
 typedef struct {
     int port;
     char *username;
@@ -327,6 +335,8 @@ typedef struct {
 
     imaging_entry_t *imaging;
     int imaging_num;
+
+    search_conf_t search;
 } service_context_t;
 
 // Expose global context

@@ -71,6 +71,7 @@
                         <tt:AudioOutputs>%AUDIO_OUTPUTS%</tt:AudioOutputs>
                         <tt:RelayOutputs>%RELAY_OUTPUTS%</tt:RelayOutputs>
                     </tt:DeviceIO>
+%SEARCH_CAPABILITIES%
                 </tt:Extension>
             </tds:Capabilities>
         </tds:GetCapabilitiesResponse>

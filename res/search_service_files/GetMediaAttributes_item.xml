@@ -1,0 +1,6 @@
+<tse:MediaAttributes>
+    <tt:RecordingToken>%RECORDING_TOKEN%</tt:RecordingToken>
+%TRACK_ATTRIBUTES%
+    <tt:From>%FROM%</tt:From>
+    <tt:Until>%UNTIL%</tt:Until>
+</tse:MediaAttributes>

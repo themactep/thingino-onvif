@@ -145,6 +145,11 @@
       "token": "IRLEDs"
     }
   ],
+  "search": {
+    "enable": false,
+    "gap_seconds": 30,
+    "list": "find /mnt/mmcblk0p1/raptor -name '*.mp4' -type f -exec stat -c '%Y %s %n' {} + 2>/dev/null"
+  },
   "scopes": [
     "onvif://www.onvif.org/Profile/Streaming",
     "onvif://www.onvif.org/hardware",

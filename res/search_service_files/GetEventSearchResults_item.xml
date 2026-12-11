@@ -1,0 +1,19 @@
+<tt:Result>
+    <tt:RecordingToken>%RECORDING_TOKEN%</tt:RecordingToken>
+    <tt:TrackToken>%TRACK_TOKEN%</tt:TrackToken>
+    <tt:Time>%TIME%</tt:Time>
+    <tt:Event>
+        <wsnt:Topic Dialect="%DIALECT%">%TOPIC%</wsnt:Topic>
+        <wsnt:Message>
+            <tt:Message UtcTime="%UTC_TIME%" PropertyOperation="%OPERATION%">
+                <tt:Source>
+%SOURCE_ITEMS%
+                </tt:Source>
+                <tt:Data>
+                    <tt:SimpleItem Name="%DATA_NAME%" Value="%DATA_VALUE%"/>
+                </tt:Data>
+            </tt:Message>
+        </wsnt:Message>
+    </tt:Event>
+    <tt:StartStateEvent>%START_STATE%</tt:StartStateEvent>
+</tt:Result>

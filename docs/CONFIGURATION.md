@@ -26,7 +26,8 @@ PTZ preset tours created at runtime.
   "ptz": { ... },        // PTZ control and command hooks
   "relays": [ ... ],     // relay outputs behavior and shell commands
   "imaging": [ ... ],    // imaging/IR-cut configuration
-  "events": [ ... ]      // events support and file-driven inputs
+  "events": [ ... ],     // events support and file-driven inputs
+  "search": { ... }      // Recording Search over the recorder's files
 }
 ```
 
@@ -90,6 +91,30 @@ TemperatureCritical entries, and their firmware-side monitors, are a follow-up:
   "topic": "tns1:Device/HardwareFailure/StorageFailure"
 }
 ```
+
+Recording Search (the ONVIF Recording Search service, `/onvif/search_service`)
+lists the recordings a recorder leaves on the camera's storage, in the layout
+raptor's `rmr` writes: `<root>/YYYY-MM-DD/[HH/]HH-MM-SS[_<tag>].mp4` for the
+continuous segments (local time; one ONVIF recording per tag, the untagged
+files being `Recording`), `clips/` and `locked/` beside them with the same
+layout. `timelapse/` is not listed.
+```
+"search": {
+  "enable": true,
+  "gap_seconds": 30,           // files further apart are separate recorded runs
+  "max_segment_seconds": 3600, // a longer span between name and mtime is a clock step
+  "list": "find /mnt/mmcblk0p1/raptor -name '*.mp4' -type f -exec stat -c '%Y %s %n' {} + 2>/dev/null"
+}
+```
+
+`list` is a shell command printing one `<mtime> <size> <path>` line per file;
+the service is advertised only when `enable` is set and `list` is not empty.
+A file runs from the time in its name to its modification time; the edges of
+the recorded runs are the `tns1:RecordingHistory/Recording/State` and
+`.../Track/State` changes `FindEvents` reports, and a motion clip's start is a
+`tns1:VideoSource/MotionAlarm` event. Searches are stateless (the SearchToken
+encodes the query); a few bytes per live search under `/tmp/onvif_search`
+count the results handed out and expire with the search's KeepAliveTime.
 
 ## /etc/onvif.d/preset_tours.json
 Created and updated by the PTZ service at runtime (`ptz_service.c`). Holds the
