@@ -1395,6 +1395,13 @@ int process_json_conf_file(char *file)
             }
             get_string_from_json(&(ev->topic), item, "topic");
             get_string_from_json(&(ev->input_file), item, "input_file");
+            if ((ev->topic == NULL) || (ev->input_file == NULL)) {
+                log_error("Ignore event %d: topic and input_file are required", i);
+                free(ev->topic);
+                free(ev->input_file);
+                service_ctx.events_num--;
+                continue;
+            }
 
             // Event sources: the "sources" array (name/type/value each) is the
             // spec-shaped form (CellMotionDetector carries three);
