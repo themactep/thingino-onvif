@@ -1400,7 +1400,7 @@ int events_set_synchronization_point()
     // Get parameters from query string
     get_from_query_string(&qs_string, &qs_size, "sub");
     if ((qs_size == -1) || (qs_string == NULL)) {
-        log_error("No sub parameter in query string for Renew method");
+        log_error("No sub parameter in query string for SetSynchronizationPoint method");
         // Error-time raw XML logging with specific reason
         size_t raw_sz = 0;
         const char *raw = get_raw_request_data(&raw_sz);
@@ -1420,8 +1420,8 @@ int events_set_synchronization_point()
     strncpy(sub_id_s, qs_string, qs_size);
     sub_id = atoi(sub_id_s);
     free(sub_id_s);
-    if ((sub_id <= 0) || (sub_id > MAX_SUBSCRIPTIONS)) {
-        log_error("sub index out of range for Renew method");
+    if ((sub_id <= 0) || (sub_id > 65535)) {
+        log_error("sub index out of range for SetSynchronizationPoint method");
         // Error-time raw XML logging with specific reason
         size_t raw_sz = 0;
         const char *raw = get_raw_request_data(&raw_sz);
@@ -1456,7 +1456,7 @@ int events_set_synchronization_point()
     if ((sub_index < 0) || (sub_index >= MAX_SUBSCRIPTIONS)) {
         sem_memory_post();
         destroy_shared_memory((void *) subs_evts, 0);
-        log_error("sub index out of range for PullMessages method");
+        log_error("sub index out of range for SetSynchronizationPoint method");
         send_fault("events_service", "Receiver", "wsrf-rw:ResourceUnknownFault", "wsrf-rw:ResourceUnknownFault", "Resource unknown", "");
         return -4;
     }
