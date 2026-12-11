@@ -73,6 +73,9 @@ static const onvif_method_entry_t onvif_dispatch_table[] = {
     // cannot find the element definitions when calling through DeviceIO service, so
     // exposing it here allows spec-compliant access where elements are defined.
     {"device_service", "SetRelayOutputState", deviceio_set_relay_output_state, NULL},
+    // GetRelayOutputs is a device service operation too (Core 8.6.1), with
+    // the same tds: answer; one list for both, so the two agree.
+    {"device_service", "GetRelayOutputs", deviceio_get_relay_outputs, NULL},
 
     // DeviceIO service methods (no conditions)
     {"deviceio_service", "GetVideoSources", deviceio_get_video_sources, NULL},
