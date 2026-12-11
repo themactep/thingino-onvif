@@ -51,7 +51,7 @@ rec_t rec_list[MAX_RECS];
 int rec_count;
 time_t rec_now;
 rec_state_t rec_state;
-static int loaded;
+static int loaded, no_listing;
 
 /* ---------- small helpers ---------- */
 
@@ -554,7 +554,7 @@ static void configure_streams(const char *streams, int legacy)
 /* The recorder's configuration and state, from recording.state while
  * recording is on. A command that prints no key=value line, or fails, gives
  * no state and no configured stream: the recordings are then the files' */
-static void load_state(void)
+static void load_state(int with_streams)
 {
     char line[512], streams[256] = "";
     int legacy = 0, lines = 0, rc;
@@ -593,7 +593,21 @@ static void load_state(void)
         memset(&rec_state, 0, sizeof(rec_state));
         return;
     }
-    configure_streams(streams, legacy);
+    if (with_streams)
+        configure_streams(streams, legacy);
+}
+
+/* The recorder's state again, after it was switched; the recordings and
+ * jobs stay those rec_load found */
+void rec_refresh_state(void)
+{
+    load_state(0);
+}
+
+/* The jobs alone (the job list at start): no listing of the files */
+void rec_skip_listing(void)
+{
+    no_listing = 1;
 }
 
 int rec_load(void)
@@ -608,7 +622,7 @@ int rec_load(void)
     rec_tz();
 
     FILE *p = NULL;
-    if (service_ctx.search.list && service_ctx.search.list[0] && !(p = popen(service_ctx.search.list, "r")))
+    if (!no_listing && service_ctx.search.list && service_ctx.search.list[0] && !(p = popen(service_ctx.search.list, "r")))
         log_error("search: cannot run the listing command");
     while (p && fgets(line, sizeof(line), p)) {
         long long mt, sz;
@@ -650,7 +664,7 @@ int rec_load(void)
     }
     if (p)
         pclose(p);
-    load_state();
+    load_state(1);
 
     /* recordings in token order, the untagged one first */
     int map[MAX_RECS];

@@ -852,6 +852,7 @@ int process_json_conf_file(char *file)
     service_ctx.search.max_segment = 3600;
     service_ctx.recording.enable = 0;
     service_ctx.recording.state = NULL;
+    service_ctx.recording.control = NULL;
     memset(&service_ctx.audio, 0, sizeof(service_ctx.audio));
     service_ctx.audio.backchannel.output_level = 1;
     service_ctx.audio.backchannel.output_level_min = 1;
@@ -1233,6 +1234,7 @@ int process_json_conf_file(char *file)
         else
             get_int_from_json(&(service_ctx.recording.enable), value, "enable");
         get_string_from_json(&(service_ctx.recording.state), value, "state");
+        get_string_from_json(&(service_ctx.recording.control), value, "control");
         if (service_ctx.recording.state == NULL || service_ctx.recording.state[0] == '\0')
             service_ctx.recording.enable = 0;
     }
@@ -1678,6 +1680,34 @@ int process_json_conf_file(char *file)
             strcpy(ev->input_file, stmp);
             log_debug("input_file: %s", stmp);
         }
+    }
+
+    // Recording Control: a JobState event for each job of the list the notify
+    // server started with, the same in every process so their indices agree
+    FILE *jobs = service_ctx.recording.enable ? fopen(RECORDING_JOBS_FILE, "r") : NULL;
+    if (jobs) {
+        char job[64];
+        if (service_ctx.events_enable == EVENTS_NONE)
+            service_ctx.events_enable = EVENTS_PULLPOINT;
+        while (fgets(job, sizeof(job), jobs)) {
+            job[strcspn(job, "\r\n")] = '\0';
+            if (!job[0] || strchr(job, '/'))
+                continue;
+            if (service_ctx.events_num >= MAX_EVENTS) {
+                log_error("Unable to add the job state event of %s, too many events, max is: %d", job, MAX_EVENTS);
+                break;
+            }
+            service_ctx.events_num++;
+            service_ctx.events = (event_t *) realloc(service_ctx.events, service_ctx.events_num * sizeof(event_t));
+            event_t *ev = &service_ctx.events[service_ctx.events_num - 1];
+            memset(ev, 0, sizeof(*ev));
+            ev->topic = dup_cstring("tns1:RecordingConfig/JobState");
+            event_set_source(ev, 0, "RecordingJobToken", "tt:RecordingJobReference", job);
+            snprintf(stmp, sizeof(stmp), RECORDING_JOB_FILE "%s", job);
+            ev->input_file = dup_cstring(stmp);
+            ev->string_value = 1;
+        }
+        fclose(jobs);
     }
 
     // Keep json_file alive - it will be freed by the system when the program exits

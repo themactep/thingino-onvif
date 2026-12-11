@@ -51,9 +51,9 @@ class RecordingCgiTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def conf(self, state, recording=True, search=True, exit_code=0):
+    def conf(self, state, recording=True, search=True, exit_code=0, control=None):
         """A config whose recording.state prints STATE (key=value lines) and
-        exits with EXIT_CODE"""
+        exits with EXIT_CODE, and whose recording.control is CONTROL"""
         tmp = Path(self.tmp.name)
         n = len(list(tmp.glob("state-*.sh")))
         script = tmp / f"state-{n}.sh"
@@ -64,6 +64,8 @@ class RecordingCgiTest(unittest.TestCase):
         conf["search"] = {"enable": search,
                           "list": f"find {self.rec} -name '*.mp4' -type f -exec stat -c '%Y %s %n' {{}} + 2>/dev/null"}
         conf["recording"] = {"enable": recording, "state": str(script)}
+        if control:
+            conf["recording"]["control"] = control
         path = tmp / f"onvif-{n}.json"
         path.write_text(json.dumps(conf))
         return path
@@ -187,6 +189,69 @@ class RecordingCgiTest(unittest.TestCase):
         self.assertIn('<trc:Job Spare="0" CompatibleSources="Profile_0 Profile_1"/>', body)
 
     # ---------------------------------------------------------------- faults
+    def test_set_recording_job_mode_switches_the_recorder(self):
+        tmp = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        statefile, log = tmp / "state", tmp / "control.log"
+        idle = "enabled=false\nstreams=main,sub:s1\nrunning=0\n"
+        statefile.write_text(idle)
+        control = tmp / "control.sh"
+        control.write_text(f"""#!/bin/sh
+echo "$*" >>{log}
+[ "$1" = mode ] || exit 2
+case "$2" in
+Active) printf 'enabled=true\\nstreams=main,sub:s1\\nrunning=1\\narmed=true\\n' >{statefile} ;;
+Idle) printf '{idle.replace(chr(10), chr(92) + "n")}' >{statefile} ;;
+*) exit 2 ;;
+esac
+""")
+        control.chmod(0o755)
+        conf = self.conf(f"$(cat {statefile})", control=str(control))
+        conf.write_text(conf.read_text().replace(json.dumps(json.loads(conf.read_text())["recording"]["state"]),
+                                                 json.dumps(f"cat {statefile}")))
+
+        def jobs():
+            _, body = self.call(conf, "recording_service", "GetRecordingJobs")
+            return re.findall(r"<tt:JobToken>([^<]+)</tt:JobToken>.*?<tt:Mode>(\w+)<", body)
+
+        self.assertEqual(jobs(), [("RecordingJob", "Idle"), ("RecordingJob_s1", "Idle")])
+        st, body = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob_s1</JobToken><Mode>Active</Mode>")
+        self.assertEqual(st, 200, body)
+        self.assertIn("SetRecordingJobModeResponse", body)
+        self.assertEqual(log.read_text(), "mode Active\n")
+        # one switch for every stream: both jobs follow
+        self.assertEqual(jobs(), [("RecordingJob", "Active"), ("RecordingJob_s1", "Active")])
+        _, body = self.call(conf, "recording_service", "GetRecordingJobState", "<JobToken>RecordingJob</JobToken>")
+        self.assertIn("<tt:State>Active</tt:State>", body)
+        # already in that mode: the recorder is left alone
+        st, _ = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob</JobToken><Mode>Active</Mode>")
+        self.assertEqual(st, 200)
+        self.assertEqual(log.read_text(), "mode Active\n")
+        st, _ = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob</JobToken><Mode>Idle</Mode>")
+        self.assertEqual(st, 200)
+        self.assertEqual(log.read_text(), "mode Active\nmode Idle\n")
+        self.assertEqual(jobs(), [("RecordingJob", "Idle"), ("RecordingJob_s1", "Idle")])
+        for inner, code in (("<JobToken>nope</JobToken><Mode>Active</Mode>", "ter:NoRecordingJob"),
+                            ("<JobToken>RecordingJob</JobToken><Mode>Paused</Mode>", "ter:BadMode"),
+                            ("<JobToken>RecordingJob</JobToken>", "ter:BadMode")):
+            with self.subTest(inner=inner):
+                st, body = self.call(conf, "recording_service", "SetRecordingJobMode", inner)
+                self.assertEqual(st, 500)
+                self.assertIn(code, body)
+        self.assertEqual(log.read_text(), "mode Active\nmode Idle\n")
+        # Active but not recording (the recorder down): the control runs again
+        statefile.write_text("enabled=true\nstreams=main,sub:s1\nrunning=0\n")
+        st, _ = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob</JobToken><Mode>Active</Mode>")
+        self.assertEqual(st, 200)
+        self.assertEqual(log.read_text(), "mode Active\nmode Idle\nmode Active\n")
+        statefile.write_text(idle)
+        # a control command that fails: a Receiver fault, the mode unchanged
+        control.write_text("#!/bin/sh\nexit 1\n")
+        st, body = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob</JobToken><Mode>Active</Mode>")
+        self.assertEqual(st, 500)
+        self.assertIn("ter:ActionFailed", body)
+        self.assertIn("Receiver", body)
+        self.assertEqual(jobs(), [("RecordingJob", "Idle"), ("RecordingJob_s1", "Idle")])
+
     def test_unknown_tokens_and_unsupported_operations_fault(self):
         conf = self.conf(self.RUNNING)
         for op, inner, code in (("GetRecordingConfiguration", "<RecordingToken>nope</RecordingToken>", "ter:NoRecording"),

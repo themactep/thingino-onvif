@@ -75,6 +75,8 @@ extern time_t rec_now;
 extern rec_state_t rec_state;
 
 int rec_load(void);
+void rec_refresh_state(void);
+void rec_skip_listing(void);
 int rec_by_token(const char *token);
 const char *rec_profile_of_ring(const char *ring);
 void rec_probe(int ri);

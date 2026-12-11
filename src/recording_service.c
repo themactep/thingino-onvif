@@ -49,6 +49,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <sys/wait.h>
+
 extern service_context_t service_ctx;
 
 #define RECORDING_FILES "recording_service_files/"
@@ -240,6 +242,41 @@ static void job_state_information(buf_t *b, int ri)
     }
 }
 
+/* Each job's state into its event file (tns1:RecordingConfig/JobState),
+ * written when it changed: the notify server sends what changes. With
+ * WITH_LIST, also the list of jobs the notify server makes events for. */
+void recording_write_job_states(int with_list)
+{
+    char token[REC_TOKEN_LEN + 16], path[256], old[EVENT_VALUE_LEN];
+    const char *error;
+    FILE *list = NULL, *f;
+
+    if (with_list) /* the job list at start: the jobs are the configured streams, no files needed */
+        rec_skip_listing();
+    rec_load();
+    if (with_list && !(list = fopen(RECORDING_JOBS_FILE ".new", "w")))
+        log_error("Unable to write %s", RECORDING_JOBS_FILE);
+    for (int ri = 0; ri < rec_count; ri++) {
+        if (!rec_list[ri].configured)
+            continue;
+        job_token(ri, token, sizeof(token));
+        if (list)
+            fprintf(list, "%s\n", token);
+        snprintf(path, sizeof(path), RECORDING_JOB_FILE "%s", token);
+        const char *state = job_state(&error);
+        if (read_event_value(path, old, sizeof(old)) == 0 && strcmp(old, state) == 0)
+            continue;
+        if ((f = fopen(path, "w"))) {
+            fprintf(f, "%s\n", state);
+            fclose(f);
+        }
+    }
+    if (list) {
+        fclose(list);
+        rename(RECORDING_JOBS_FILE ".new", RECORDING_JOBS_FILE);
+    }
+}
+
 static int fault_no_track(void)
 {
     send_fault("recording_service", "Sender", "ter:InvalidArgVal", "ter:NoTrack", "No track", "The TrackToken does not reference an existing track");
@@ -351,6 +388,7 @@ int recording_get_recording_jobs()
         job_configuration(&b, ri);
         add(&b, "</tt:JobConfiguration></trc:JobItem>");
     }
+    recording_write_job_states(0);
     return respond("GetRecordingJobs", &b);
 }
 
@@ -377,6 +415,7 @@ int recording_get_recording_job_state()
     add(&b, "<trc:State>");
     job_state_information(&b, ri);
     add(&b, "</trc:State>");
+    recording_write_job_states(0);
     return respond("GetRecordingJobState", &b);
 }
 
@@ -395,6 +434,47 @@ int recording_get_recording_options()
         }
     add(&b, "\"/><trc:Track SpareTotal=\"0\" SpareVideo=\"0\" SpareAudio=\"0\" SpareMetadata=\"0\"/></trc:Options>");
     return respond("GetRecordingOptions", &b);
+}
+
+/* The recorder has one switch for every stream it records: a job's mode is
+ * the mode of all of them. recording.control does the switching (on the
+ * firmware: [recording] enabled, saved, and the recorder started, armed or
+ * stopped to match); without it the mode cannot be changed. */
+int recording_set_recording_job_mode()
+{
+    char mode[16], cmd[1024];
+    int ri = arg_job(), rc;
+
+    if (ri < 0)
+        return fault_no_job();
+    rec_node_text(rec_child(rec_op_node(), "Mode"), mode, sizeof(mode));
+    if (strcmp(mode, "Active") != 0 && strcmp(mode, "Idle") != 0) {
+        send_fault("recording_service", "Sender", "ter:InvalidArgVal", "ter:BadMode", "Bad mode", "The mode is not Active or Idle");
+        return -1;
+    }
+    if (!service_ctx.recording.control || !service_ctx.recording.control[0]) {
+        send_action_not_supported_fault("recording_service");
+        return -1;
+    }
+    /* Already so: nothing to do, unless an active job is not recording
+     * (the recorder down, say), which the control may put right */
+    const char *error;
+    if (strcmp(mode, job_mode()) != 0 || strcmp(mode, job_state(&error)) != 0) {
+        if (snprintf(cmd, sizeof(cmd), "%s mode %s >/dev/null 2>&1", service_ctx.recording.control, mode) >= (int) sizeof(cmd)) {
+            send_fault("recording_service", "Receiver", "ter:Action", "ter:ActionFailed", "Recording not switched", "recording.control is too long");
+            return -1;
+        }
+        rc = system(cmd);
+        if (rc == -1 || !WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
+            log_error("recording.control %s failed: %d", mode, rc);
+            send_fault("recording_service", "Receiver", "ter:Action", "ter:ActionFailed", "Recording not switched", "The recorder could not be switched");
+            return -1;
+        }
+        rec_refresh_state();
+        recording_write_job_states(0);
+    }
+    buf_t b = {0};
+    return respond("SetRecordingJobMode", &b);
 }
 
 /* Creating, changing and deleting recordings, tracks and jobs, exports:

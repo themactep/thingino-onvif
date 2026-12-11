@@ -144,7 +144,8 @@
   },
   "recording": {
     "enable": false,
-    "state": ""
+    "state": "",
+    "control": ""
   },
   "relays": [
     {
