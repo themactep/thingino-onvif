@@ -1167,7 +1167,7 @@ digest_input = nonce + created.encode('utf-8') + password.encode('utf-8')
 digest = hashlib.sha1(digest_input).digest()
 digest_b64 = base64.b64encode(digest).decode('utf-8')
 tpl = open('tests/soap_templates/ptz_absolute_move.xml', 'r').read()
-soap = tpl.format(username=username, digest=digest_b64, nonce=nonce_b64, created=created, pan='1850.0', tilt='500.0', space='http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace')
+soap = tpl.format(username=username, digest=digest_b64, nonce=nonce_b64, created=created, pan='0.5', tilt='0.25', space='http://www.onvif.org/ver10/tptz/PanTiltSpaces/PositionGenericSpace')
 print(soap)
 PY
 )
