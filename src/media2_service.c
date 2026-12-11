@@ -512,7 +512,7 @@ int media2_get_video_source_modes()
     const char *token = get_element("VideoSourceToken", "Body");
     char stmp_w[16], stmp_h[16], video_enc[16];
 
-    if (strcasecmp("VideoSourceToken", token) == 0) {
+    if ((token != NULL) && (strcasecmp("VideoSourceToken", token) == 0)) {
         // Get data from profile 0
         sprintf(stmp_w, "%d", service_ctx.profiles[0].width);
         sprintf(stmp_h, "%d", service_ctx.profiles[0].height);

@@ -799,7 +799,7 @@ int ptz_get_node()
     snprintf(tilt_max, sizeof(tilt_max), "%.4f", service_ctx.ptz_node.tilt_max);
 
     const char *node_token = get_element("NodeToken", "Body");
-    if (strcmp("PTZNodeToken", node_token) != 0) {
+    if ((node_token == NULL) || (strcmp("PTZNodeToken", node_token) != 0)) {
         send_fault("ptz_service", "Sender", "ter:InvalidArgVal", "ter:NoEntity", "No entity", "No such node on the device");
         return -1;
     }
@@ -1092,7 +1092,7 @@ int ptz_goto_preset()
     }
 
     preset_token = get_element("PresetToken", "Body");
-    if (strcasecmp(preset_token, "home") == 0) {
+    if ((preset_token != NULL) && (strcasecmp(preset_token, "home") == 0)) {
         if (service_ctx.ptz_node.goto_home_position == NULL) {
             send_action_failed_fault("ptz_service", -3);
             return -3;
@@ -1102,7 +1102,7 @@ int ptz_goto_preset()
         output_http_headers(size);
         return cat("stdout", "ptz_service_files/GotoPreset.xml", 0);
     }
-    if (sscanf(preset_token, "PresetToken_%d", &preset_number) != 1) {
+    if ((preset_token == NULL) || (sscanf(preset_token, "PresetToken_%d", &preset_number) != 1)) {
         send_fault("ptz_service", "Sender", "ter:InvalidArgVal", "ter:NoToken", "No token", "The requested preset token does not exist");
         return -3;
     }
@@ -2949,7 +2949,7 @@ int ptz_remove_preset()
         return -2;
     }
     preset_token = get_element("PresetToken", "Body");
-    if (sscanf(preset_token, "PresetToken_%d", &preset_number) != 1) {
+    if ((preset_token == NULL) || (sscanf(preset_token, "PresetToken_%d", &preset_number) != 1)) {
         send_fault("ptz_service", "Sender", "ter:InvalidArgVal", "ter:NoToken", "No token", "The requested preset token does not exist");
         return -3;
     }
