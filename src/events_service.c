@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -654,6 +655,13 @@ int events_subscribe()
         log_error("No Address element for Subscribe method");
         send_fault("events_service", "Receiver", "wsrf-rw:ResourceUnknownFault", "wsrf-rw:ResourceUnknownFault", "Resource unknown", "");
         return -1;
+    }
+
+    /* onvif_notify_server sends plain HTTP only */
+    if (strncasecmp(address, "https://", 8) == 0) {
+        log_error("Subscribe callback URL rejected (https not supported): %s", address);
+        send_fault("events_service", "Sender", "ter:InvalidArgVal", "ter:InvalidArgVal", "Invalid argument", "Callback address must use http");
+        return -2;
     }
 
     // TopicExpression filter is supported
