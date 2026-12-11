@@ -13,6 +13,7 @@ OBJECTS_O	 = $(SRC_DIR)/onvif_simple_server.o \
 		   $(SRC_DIR)/events_service.o \
 		   $(SRC_DIR)/deviceio_service.o \
 		   $(SRC_DIR)/search_service.o \
+		   $(SRC_DIR)/recordings.o \
 		   $(SRC_DIR)/fault.o \
 		   $(SRC_DIR)/http_digest.o \
 		   $(SRC_DIR)/conf.o \
