@@ -551,7 +551,8 @@ int media2_get_video_source_configurations()
         strncpy(token, service_ctx.profiles[0].name, 9);
     }
 
-    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0) || (strcasecmp(service_ctx.profiles[1].name, token) == 0)
+    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0)
+        || ((service_ctx.profiles_num == 2) && (strcasecmp(service_ctx.profiles[1].name, token) == 0))
         || (strcasecmp("VideoSourceConfigToken", token) == 0)) {
         sprintf(profiles_num, "%d", service_ctx.profiles_num);
         sprintf(stmp_w, "%d", service_ctx.profiles[0].width);
@@ -605,7 +606,8 @@ int media2_get_video_source_configuration_options()
         strncpy(token, service_ctx.profiles[0].name, 9);
     }
 
-    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0) || (strcasecmp(service_ctx.profiles[1].name, token) == 0)
+    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0)
+        || ((service_ctx.profiles_num == 2) && (strcasecmp(service_ctx.profiles[1].name, token) == 0))
         || (strcasecmp("VideoSourceConfigToken", token) == 0)) {
         sprintf(stmp_w, "%d", service_ctx.profiles[0].width);
         sprintf(stmp_h, "%d", service_ctx.profiles[0].height);
@@ -949,7 +951,8 @@ int media2_get_audio_source_configurations()
         strncpy(token, service_ctx.profiles[0].name, 9);
     }
 
-    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0) || (strcasecmp(service_ctx.profiles[1].name, token) == 0)
+    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0)
+        || ((service_ctx.profiles_num == 2) && (strcasecmp(service_ctx.profiles[1].name, token) == 0))
         || (strcasecmp("AudioSourceConfigToken", token) == 0)) {
         profiles_num = service_ctx.profiles_num;
 
@@ -1363,7 +1366,8 @@ int media2_get_audio_output_configurations()
         strncpy(token, service_ctx.profiles[0].name, 9);
     }
 
-    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0) || (strcasecmp(service_ctx.profiles[1].name, token) == 0)
+    if ((strcasecmp(service_ctx.profiles[0].name, token) == 0)
+        || ((service_ctx.profiles_num == 2) && (strcasecmp(service_ctx.profiles[1].name, token) == 0))
         || (strcasecmp("AudioOutputConfigToken", token) == 0)) {
         if (!media2_audio_output_supported())
             return -1;
