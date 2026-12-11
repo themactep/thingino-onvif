@@ -32,6 +32,7 @@
 #define MAX_RELAY_OUTPUTS 8
 #define MAX_IMAGING_ENTRIES 4
 #define MAX_SUBSCRIPTIONS 32 // MAX 32 - Increased from 8 to prevent subscription flooding
+#define EVENT_VALUE_LEN 16
 #define MAX_EVENTS 8         // MAX 32
 #define CONSUMER_REFERENCE_MAX_SIZE 256
 
@@ -54,6 +55,7 @@ typedef struct {
 typedef struct {
     time_t e_time;
     int is_on;
+    char value[EVENT_VALUE_LEN];    // a string event's value (event_t.string_value)
     uint32_t pull_send_initialized; // Bit mask: 1 if the value is not known to the client (new subscription) and must be sent
     uint32_t pull_notify;           // Bit mask: 1 if the client must be notified
 } event_shm_t;
@@ -99,6 +101,7 @@ int get_mac_address(char *address, char *name);
 int get_persistent_mac(char *address, size_t len);
 int gen_uuid_v5(const char *name, char *uuid_out);
 void run_command_silent(const char *command);
+int read_event_value(const char *path, char *buf, size_t size);
 void build_event_sources(char *out, size_t outlen, const event_t *ev);
 void build_event_source_descriptions(char *out, size_t outlen, const event_t *ev);
 void event_data_item(const char *topic, const char **name, const char **type);

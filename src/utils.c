@@ -702,6 +702,22 @@ void run_command_silent(const char *command)
     close(nullfd);
 }
 
+/* A string event's value: the first word of its file's first line; 0 when
+ * there is one, -1 when the file is missing or empty (being written, say) */
+int read_event_value(const char *path, char *buf, size_t size)
+{
+    FILE *f = fopen(path, "r");
+
+    buf[0] = '\0';
+    if (!f)
+        return -1;
+    if (!fgets(buf, (int) size, f))
+        buf[0] = '\0';
+    fclose(f);
+    buf[strcspn(buf, " \t\r\n")] = '\0';
+    return buf[0] ? 0 : -1;
+}
+
 #define EVENT_SOURCE_CLOSE "</tt:Source>"
 
 // Room for source items, keeping space to close the <tt:Source> element.

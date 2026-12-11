@@ -27,6 +27,7 @@
 #include "media_service.h"
 #include "onvif_simple_server.h"
 #include "ptz_service.h"
+#include "recording_service.h"
 #include "search_service.h"
 
 #include <stdio.h>
@@ -46,6 +47,11 @@ static int condition_adv_enable_media2(void)
 static int condition_search_enabled(void)
 {
     return service_ctx.search.enable == 1;
+}
+
+static int condition_recording_enabled(void)
+{
+    return service_ctx.recording.enable == 1;
 }
 
 // Dispatch table - clean, maintainable, and extensible
@@ -241,6 +247,17 @@ static const onvif_method_entry_t onvif_dispatch_table[] = {
     {"media2_service", "SetSynchronizationPoint", media2_set_synchronization_point, condition_adv_enable_media2},
     {"media2_service", "GetVideoEncoderInstances", media2_get_video_encoder_instances, condition_adv_enable_media2},
 
+    // Recording Control service methods, read operations (when recording is configured)
+    {"recording_service", "GetServiceCapabilities", recording_get_service_capabilities, condition_recording_enabled},
+    {"recording_service", "GetRecordings", recording_get_recordings, condition_recording_enabled},
+    {"recording_service", "GetRecordingConfiguration", recording_get_recording_configuration, condition_recording_enabled},
+    {"recording_service", "GetTrackConfiguration", recording_get_track_configuration, condition_recording_enabled},
+    {"recording_service", "GetRecordingJobs", recording_get_recording_jobs, condition_recording_enabled},
+    {"recording_service", "GetRecordingJobConfiguration", recording_get_recording_job_configuration, condition_recording_enabled},
+    {"recording_service", "GetRecordingJobState", recording_get_recording_job_state, condition_recording_enabled},
+    {"recording_service", "GetRecordingOptions", recording_get_recording_options, condition_recording_enabled},
+    {"recording_service", "SetRecordingJobMode", recording_set_recording_job_mode, condition_recording_enabled},
+
     // Recording Search service methods (when search is configured)
     {"search_service", "GetServiceCapabilities", search_get_service_capabilities, condition_search_enabled},
     {"search_service", "GetRecordingSummary", search_get_recording_summary, condition_search_enabled},
@@ -304,6 +321,8 @@ int dispatch_onvif_method(const char *service, const char *method)
         return imaging_unsupported(method);
     } else if (strcasecmp("search_service", service) == 0) {
         return search_unsupported(method);
+    } else if (strcasecmp("recording_service", service) == 0) {
+        return recording_unsupported(method);
     } else {
         return device_unsupported(method); // Default fallback
     }

@@ -125,7 +125,15 @@ typedef struct {
     event_source_t sources[MAX_EVENT_SOURCES];
     int sources_num;
     char *input_file;
+    int string_value; // the value is the first word of input_file, not whether it exists
 } event_t;
+
+// Recording Control's job state events (tns1:RecordingConfig/JobState): one
+// file per job in the notify server's directory, holding its state, and the
+// list of jobs they were made for, written when the notify server starts
+#define RECORDING_EVENT_DIR "/run/motion"
+#define RECORDING_JOBS_FILE RECORDING_EVENT_DIR "/recording_jobs"
+#define RECORDING_JOB_FILE RECORDING_EVENT_DIR "/recording_job_"
 
 typedef struct {
     int output_level;
@@ -293,6 +301,13 @@ typedef struct {
     int max_segment; // seconds: a file whose name and mtime are further apart had a clock step
 } search_conf_t;
 
+// Recording Control over the recorder's configuration (recording_service.c)
+typedef struct {
+    int enable;
+    char *state;   // shell command: the recorder's configuration and state as key=value lines
+    char *control; // shell command, run with "mode Active" or "mode Idle": switches recording on or off
+} recording_conf_t;
+
 typedef struct {
     int port;
     char *username;
@@ -337,6 +352,7 @@ typedef struct {
     int imaging_num;
 
     search_conf_t search;
+    recording_conf_t recording;
 } service_context_t;
 
 // Expose global context

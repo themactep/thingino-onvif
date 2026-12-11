@@ -28,6 +28,7 @@
 #include "mxml_wrapper.h"
 #include "onvif_dispatch.h"
 #include "ptz_service.h"
+#include "recording_service.h"
 #include "utils.h"
 #include "xml_logger.h"
 
@@ -98,6 +99,8 @@ void print_usage(char *progname)
     fprintf(stderr, "\t\tpath of the JSON configuration file (default %s)\n", DEFAULT_JSON_CONF_FILE);
     fprintf(stderr, "\t-d LEVEL, --debug LEVEL\n");
     fprintf(stderr, "\t\tlog level: FATAL, ERROR, WARN, INFO, DEBUG, TRACE or 0-5 (default FATAL)\n");
+    fprintf(stderr, "\t-r, --recording_jobs\n");
+    fprintf(stderr, "\t\twrite Recording Control's job list and job states for the notify server, and exit\n");
     fprintf(stderr, "\t-h, --help\n");
     fprintf(stderr, "\t\tprint this help\n");
 }
@@ -115,6 +118,7 @@ int main(int argc, char **argv)
     username_token_t security;
     int auth_error = 0;
     int conf_file_specified = 0; // Flag to track if user provided -c parameter
+    int recording_jobs = 0;      // -r: write Recording Control's job list and states, then exit
 
     // Use static buffer instead of malloc to avoid heap issues
     static char conf_file_buffer[256];
@@ -124,12 +128,13 @@ int main(int argc, char **argv)
     while (1) {
         static struct option long_options[] = {{"conf_file", required_argument, 0, 'c'},
                                                {"debug", required_argument, 0, 'd'},
+                                               {"recording_jobs", no_argument, 0, 'r'},
                                                {"help", no_argument, 0, 'h'},
                                                {0, 0, 0, 0}};
         /* getopt_long stores the option index here. */
         int option_index = 0;
 
-        c = getopt_long(argc, argv, "c:d:h", long_options, &option_index);
+        c = getopt_long(argc, argv, "c:d:rh", long_options, &option_index);
 
         /* Detect the end of the options. */
         if (c == -1)
@@ -162,6 +167,10 @@ int main(int argc, char **argv)
             debug_cli_set = 1;
             break;
 
+        case 'r':
+            recording_jobs = 1;
+            break;
+
         case 'h':
             print_usage(argv[0]);
             // Don't free static buffer unless malloc'd: if (conf_file_specified) free(conf_file);
@@ -184,7 +193,7 @@ int main(int argc, char **argv)
         tmp = argv[argc - 1];
         if ((strstr(tmp, "device_service") != NULL) || (strstr(tmp, "media_service") != NULL) || (strstr(tmp, "media2_service") != NULL)
             || (strstr(tmp, "ptz_service") != NULL) || (strstr(tmp, "events_service") != NULL) || (strstr(tmp, "deviceio_service") != NULL)
-            || (strstr(tmp, "imaging_service") != NULL) || (strstr(tmp, "search_service") != NULL)) {
+            || (strstr(tmp, "imaging_service") != NULL) || (strstr(tmp, "search_service") != NULL) || (strstr(tmp, "recording_service") != NULL)) {
             tmp = argv[argc - 1];
         } else {
             tmp = argv[0];
@@ -273,6 +282,16 @@ int main(int argc, char **argv)
             log_set_level(service_ctx.loglevel);
             debug = service_ctx.loglevel;
         }
+    }
+
+    // -r, before the notify server starts: the jobs it makes JobState events
+    // for, and their states; with recording off, no job events
+    if (recording_jobs) {
+        if (service_ctx.recording.enable)
+            recording_write_job_states(1);
+        else
+            unlink(RECORDING_JOBS_FILE);
+        exit(EXIT_SUCCESS);
     }
 
     tmp = getenv("REQUEST_METHOD");
@@ -560,6 +579,9 @@ int main(int argc, char **argv)
         if ((strcasecmp("search_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
             pre_auth = 1;
         }
+        if ((strcasecmp("recording_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
+            pre_auth = 1;
+        }
         if (!pre_auth) {
             // Not in PRE_AUTH allowlist: require auth, but no user is configured, so always fail
             auth_error = 12;
@@ -605,6 +627,11 @@ int main(int argc, char **argv)
 
     // Recording Search (tse): GetServiceCapabilities is PRE_AUTH (Core 5.9.2)
     if ((strcasecmp("search_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
+        auth_error = 0;
+    }
+
+    // Recording Control (trc): GetServiceCapabilities is PRE_AUTH (Core 5.9.2)
+    if ((strcasecmp("recording_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
         auth_error = 0;
     }
 

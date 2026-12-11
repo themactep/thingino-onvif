@@ -142,6 +142,11 @@
     "tilt_min": -90,
     "zoom": false
   },
+  "recording": {
+    "enable": false,
+    "state": "",
+    "control": ""
+  },
   "relays": [
     {
       "close": "ircut off",

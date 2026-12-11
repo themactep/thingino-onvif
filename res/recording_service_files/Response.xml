@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope"
+                   xmlns:trc="http://www.onvif.org/ver10/recording/wsdl"
+                   xmlns:tt="http://www.onvif.org/ver10/schema">
+    <SOAP-ENV:Body>
+        <trc:%OPERATION%Response>
+%BODY%
+        </trc:%OPERATION%Response>
+    </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

@@ -27,7 +27,8 @@ PTZ preset tours created at runtime.
   "relays": [ ... ],     // relay outputs behavior and shell commands
   "imaging": [ ... ],    // imaging/IR-cut configuration
   "events": [ ... ],     // events support and file-driven inputs
-  "search": { ... }      // Recording Search over the recorder's files
+  "search": { ... },     // Recording Search over the recorder's files
+  "recording": { ... }   // Recording Control over the recorder's configuration
 }
 ```
 
@@ -57,7 +58,8 @@ Notes:
   disables it.
 
 Events are file-driven: the notify daemon watches `input_file` and emits a
-notification when it appears/disappears. Each event carries one or more Source
+notification when it appears/disappears (Recording Control's job state events
+carry the file's content instead). Each event carries one or more Source
 items (the ONVIF catalog defines up to three, e.g. CellMotionDetector:
 `VideoSourceConfigurationToken`, `VideoAnalyticsConfigurationToken`, `Rule`)
 plus a Data item. The legacy single-item keys `source_name`/`source_type`/
@@ -120,6 +122,47 @@ the recorded runs are the `tns1:RecordingHistory/Recording/State` and
 `tns1:VideoSource/MotionAlarm` event. Searches are stateless (the SearchToken
 encodes the query); a few bytes per live search under `/tmp/onvif_search`
 count the results handed out and expire with the search's KeepAliveTime.
+
+Recording Control (`/onvif/recording_service`) describes the
+recorder as ONVIF recordings and jobs: the streams it is set to record (one
+recording each, as Recording Search names them, with the recordings on the
+storage), one job per configured stream, whose source is the media profile of
+its stream (`main` the first profile, `sub` the second).
+```
+"recording": {
+  "enable": true,
+  "state": "/usr/sbin/onvif-recording-state",
+  "control": "/usr/sbin/onvif-recording-control"
+}
+```
+
+`state` is a shell command printing `key=value` lines: `enabled`, `audio`,
+`stream` and `streams` (the recorder's configuration, raptor rmr's
+`[recording]` keys, `streams` read as rmr reads it) and `running` and `armed`
+(the running recorder). A command that prints no such line, or exits non-zero,
+gives no state and no configured stream. A job is `Active` when recording is
+enabled, else `Idle`; its state is `Active` while the recorder runs armed (also
+when it was switched on at run time with recording off in its configuration),
+`Error` when it is enabled but not running or not armed.
+
+`control` is a shell command run with `mode Active` or `mode Idle` by
+`SetRecordingJobMode`: it switches recording on or off and exits 0 when done.
+The recorder has one switch for all its streams, so every job takes the mode
+set on one. Without `control`, `SetRecordingJobMode` faults
+`ter:ActionNotSupported`; recordings, tracks and jobs cannot be created,
+changed or deleted (those operations fault `ter:ActionNotSupported` too).
+The service is advertised only when `enable` is set and `state` is not empty.
+
+Each job's state is a `tns1:RecordingConfig/JobState` property event (Source
+`RecordingJobToken`, Data `State`, a string): the service writes it to
+`/run/motion/recording_job_<job>` when it reads or changes the state, and the
+notify daemon sends it when the file's content changes. The jobs it makes
+events for are listed in `/run/motion/recording_jobs`, written by
+`onvif_simple_server -c CONF -r` before the daemon starts (Thingino's
+`S97onvif_notify` runs it); with recording off, `-r` removes the list. Restart
+the notify daemon after the recorder's streams change. A change of the
+recorder that no Recording Control call sees (the recorder stopping, recording
+switched elsewhere) is sent at the next call that reads the state.
 
 ## /etc/onvif.d/preset_tours.json
 Created and updated by the PTZ service at runtime (`ptz_service.c`). Holds the

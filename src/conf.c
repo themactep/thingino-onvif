@@ -850,6 +850,9 @@ int process_json_conf_file(char *file)
     service_ctx.search.list = NULL;
     service_ctx.search.gap = 30;
     service_ctx.search.max_segment = 3600;
+    service_ctx.recording.enable = 0;
+    service_ctx.recording.state = NULL;
+    service_ctx.recording.control = NULL;
     memset(&service_ctx.audio, 0, sizeof(service_ctx.audio));
     service_ctx.audio.backchannel.output_level = 1;
     service_ctx.audio.backchannel.output_level_min = 1;
@@ -1222,6 +1225,20 @@ int process_json_conf_file(char *file)
                   service_ctx.search.gap);
     }
 
+    // Recording Control: on when enabled and a state command is set
+    value = get_object_item(json_file, "recording");
+    if (value) {
+        JsonValue *en = get_object_item(value, "enable");
+        if (en && en->type == JSON_BOOL)
+            service_ctx.recording.enable = en->value.boolean ? 1 : 0;
+        else
+            get_int_from_json(&(service_ctx.recording.enable), value, "enable");
+        get_string_from_json(&(service_ctx.recording.state), value, "state");
+        get_string_from_json(&(service_ctx.recording.control), value, "control");
+        if (service_ctx.recording.state == NULL || service_ctx.recording.state[0] == '\0')
+            service_ctx.recording.enable = 0;
+    }
+
     // Load PTZ configuration from main configuration file. The step range
     // comes from the system (thingino.json motors.steps_pan/tilt, the same
     // source S96 used to copy into this section) and enable mirrors the
@@ -1425,6 +1442,7 @@ int process_json_conf_file(char *file)
             event_t *ev = &service_ctx.events[service_ctx.events_num - 1];
             ev->topic = NULL;
             ev->input_file = NULL;
+            ev->string_value = 0;
             ev->sources_num = 0;
             for (int s = 0; s < MAX_EVENT_SOURCES; s++) {
                 ev->sources[s].name = NULL;
@@ -1645,6 +1663,7 @@ int process_json_conf_file(char *file)
             ev->topic = (char *) malloc(strlen("tns1:Device/Trigger/Relay") + 1);
             strcpy(ev->topic, "tns1:Device/Trigger/Relay");
             log_debug("topic: tns1:Device/Trigger/Relay");
+            ev->string_value = 0;
             ev->sources_num = 0;
             for (int s = 0; s < MAX_EVENT_SOURCES; s++) {
                 ev->sources[s].name = NULL;
@@ -1661,6 +1680,34 @@ int process_json_conf_file(char *file)
             strcpy(ev->input_file, stmp);
             log_debug("input_file: %s", stmp);
         }
+    }
+
+    // Recording Control: a JobState event for each job of the list the notify
+    // server started with, the same in every process so their indices agree
+    FILE *jobs = service_ctx.recording.enable ? fopen(RECORDING_JOBS_FILE, "r") : NULL;
+    if (jobs) {
+        char job[64];
+        if (service_ctx.events_enable == EVENTS_NONE)
+            service_ctx.events_enable = EVENTS_PULLPOINT;
+        while (fgets(job, sizeof(job), jobs)) {
+            job[strcspn(job, "\r\n")] = '\0';
+            if (!job[0] || strchr(job, '/'))
+                continue;
+            if (service_ctx.events_num >= MAX_EVENTS) {
+                log_error("Unable to add the job state event of %s, too many events, max is: %d", job, MAX_EVENTS);
+                break;
+            }
+            service_ctx.events_num++;
+            service_ctx.events = (event_t *) realloc(service_ctx.events, service_ctx.events_num * sizeof(event_t));
+            event_t *ev = &service_ctx.events[service_ctx.events_num - 1];
+            memset(ev, 0, sizeof(*ev));
+            ev->topic = dup_cstring("tns1:RecordingConfig/JobState");
+            event_set_source(ev, 0, "RecordingJobToken", "tt:RecordingJobReference", job);
+            snprintf(stmp, sizeof(stmp), RECORDING_JOB_FILE "%s", job);
+            ev->input_file = dup_cstring(stmp);
+            ev->string_value = 1;
+        }
+        fclose(jobs);
     }
 
     // Keep json_file alive - it will be freed by the system when the program exits
