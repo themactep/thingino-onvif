@@ -1362,13 +1362,16 @@ static void tracks_xml(int ri, char *buf, size_t size)
 
 static long emit_recording(char *dest, int ri, const char *element)
 {
-    char tracks[1024], from[32], to[32], name[HOST_NAME_MAX + 1] = "", address[MAX_LEN], content[96];
+    /* the host name escaped for XML: room for &quot; in place of each character */
+    char tracks[1024], from[32], to[32], name[(HOST_NAME_MAX + 1) * 6] = "", address[MAX_LEN], content[96];
 
     tracks_xml(ri, tracks, sizeof(tracks));
     fmt_time(recs[ri].earliest, from, sizeof(from));
     fmt_time(recs[ri].latest, to, sizeof(to));
-    if (gethostname(name, sizeof(name) - 1) != 0 || !name[0])
+    if (gethostname(name, HOST_NAME_MAX) != 0 || !name[0])
         strcpy(name, "camera");
+    name[HOST_NAME_MAX] = '\0';
+    html_escape(name, sizeof(name));
     service_address(address, sizeof(address));
     snprintf(content, sizeof(content), "%s stream", recs[ri].tag[0] ? recs[ri].tag : "main");
     return cat(dest,

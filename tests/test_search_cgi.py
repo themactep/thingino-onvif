@@ -19,11 +19,14 @@ import json
 import os
 import re
 import secrets
+import shutil
 import struct
+import sys
 import subprocess
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,6 +209,26 @@ class SearchCgiTest(unittest.TestCase):
         self.assertEqual(self.recordings(f.format('boolean(//Track[TrackType = "Metadata"])')), [])
         body = self.search("FindRecordings", f"<Scope>{f.format('//Source[1]')}</Scope><KeepAliveTime>PT10S</KeepAliveTime>", fault=True)
         self.assertIn("InvalidArgVal", body)
+
+    @unittest.skipUnless(shutil.which("unshare"), "needs unshare")
+    def test_the_host_name_is_escaped(self):
+        # the recording's source name is the host name: escaped, it keeps the
+        # answer well-formed whatever it holds
+        body = envelope("search_service", "GetRecordingInformation", "<RecordingToken>Recording</RecordingToken>")
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "REQUEST_METHOD": "POST", "TZ": "UTC",
+               "ONVIF_SEARCH_DIR": str(Path(self.tmp.name) / "searches"),
+               "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/soap+xml",
+               "SCRIPT_NAME": "/onvif/search_service", "REQUEST_URI": "/onvif/search_service"}
+        # in a user and UTS namespace, a host name the hostname tool would refuse
+        setname = ("import ctypes, os, sys; n = b'cam&<x>'; "
+                   "sys.exit(77) if ctypes.CDLL(None).sethostname(n, len(n)) else os.execv(sys.argv[1], sys.argv[1:])")
+        r = subprocess.run(["unshare", "-ru", sys.executable, "-c", setname, str(SERVER), "-c", str(self.conf), "search_service"],
+                           input=body.encode(), env=env, cwd=ROOT / "res", capture_output=True, timeout=20)
+        if r.returncode == 77:
+            self.skipTest("unshare cannot set a host name here")
+        out = r.stdout.decode(errors="replace").partition("\r\n\r\n")[2]
+        self.assertIn("<tt:Name>cam&amp;&lt;x&gt;</tt:Name>", out)
+        ET.fromstring(out)
 
     def test_recording_information(self):
         body = self.search("GetRecordingInformation", "<RecordingToken>Recording_s1</RecordingToken>")
