@@ -77,6 +77,7 @@ void *create_shared_memory(int create);
 void destroy_shared_memory(void *shared_area, int destroy_all);
 int sem_memory_wait();
 int sem_memory_post();
+void free_subscription_slot(shm_t *shm, int sub_index);
 long cat(char *out, char *filename, int num, ...);
 long cat_soap_fault(char *out, const char *fault_subcode, const char *fault_reason, const char *fault_detail);
 void output_http_headers(long content_length);
