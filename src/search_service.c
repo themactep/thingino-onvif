@@ -526,18 +526,19 @@ static void tracks_xml(int ri, char *buf, size_t size)
 
 static long emit_recording(char *dest, int ri, const char *element)
 {
-    /* the host name escaped for XML: room for &quot; in place of each character */
-    char tracks[1024], from[32], to[32], name[(HOST_NAME_MAX + 1) * 6] = "", address[MAX_LEN], content[96];
+    char tracks[1024], from[80], to[80], name[(HOST_NAME_MAX + 1) * 6] = "", address[MAX_LEN], content[96];
 
-    tracks_xml(ri, tracks, sizeof(tracks));
-    rec_fmt_time(rec_list[ri].earliest, from, sizeof(from));
-    rec_fmt_time(rec_list[ri].latest, to, sizeof(to));
-    if (gethostname(name, HOST_NAME_MAX) != 0 || !name[0])
-        strcpy(name, "camera");
-    name[HOST_NAME_MAX] = '\0';
-    html_escape(name, sizeof(name));
+    from[0] = to[0] = tracks[0] = '\0';
+    if (rec_list[ri].first >= 0) { /* a recording with no data yet has no span or track data */
+        char a[32], b[32];
+        tracks_xml(ri, tracks, sizeof(tracks));
+        rec_fmt_time(rec_list[ri].earliest, a, sizeof(a));
+        rec_fmt_time(rec_list[ri].latest, b, sizeof(b));
+        snprintf(from, sizeof(from), "<tt:EarliestRecording>%s</tt:EarliestRecording>", a);
+        snprintf(to, sizeof(to), "<tt:LatestRecording>%s</tt:LatestRecording>", b);
+    }
+    rec_source(ri, name, sizeof(name), content, sizeof(content));
     rec_device_address(address, sizeof(address));
-    snprintf(content, sizeof(content), "%s stream", rec_list[ri].tag[0] ? rec_list[ri].tag : "main");
     return cat(dest,
                SEARCH_FILES "RecordingInformation.xml",
                26,
@@ -562,7 +563,9 @@ static long emit_recording(char *dest, int ri, const char *element)
                "%TRACKS%",
                tracks,
                "%STATUS%",
-               rec_list[ri].recording ? "Recording" : "Stopped",
+               rec_list[ri].first < 0   ? "Initiated"
+               : rec_list[ri].recording ? "Recording"
+                                        : "Stopped",
                "%SOURCE_LOCATION%",
                "",
                "%SOURCE_DESCRIPTION%",
@@ -1098,7 +1101,7 @@ static int recording_results(const search_q_t *q, const char *cursor, int *list,
         after = strcmp(cursor + 2, "*") == 0 ? "" : cursor + 2;
     *from = 0;
     for (int ri = 0; ri < rec_count; ri++)
-        if ((q->recmask & (1u << ri)) && rec_list[ri].first >= 0 && (!q->max_matches || (uint32_t) n < q->max_matches)) {
+        if ((q->recmask & (1u << ri)) && (!q->max_matches || (uint32_t) n < q->max_matches)) {
             if (after && strcmp(rec_list[ri].tag, after) <= 0)
                 (*from)++;
             list[n++] = ri;

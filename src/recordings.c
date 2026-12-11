@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -49,6 +50,7 @@ int rec_nsegs;
 rec_t rec_list[MAX_RECS];
 int rec_count;
 time_t rec_now;
+rec_state_t rec_state;
 static int loaded;
 
 /* ---------- small helpers ---------- */
@@ -243,6 +245,20 @@ void rec_device_address(char *buf, size_t size)
     snprintf(buf, size, "http://%s%s/onvif/device_service", address, port);
 }
 
+/* A recording's source name (the camera's host name, escaped for XML, so
+ * NSIZE has room for six characters in place of each) and content, the
+ * same in Recording Search and Recording Control */
+void rec_source(int ri, char *name, size_t nsize, char *content, size_t csize)
+{
+    size_t max = nsize / 6 > HOST_NAME_MAX ? HOST_NAME_MAX : nsize / 6;
+
+    if (gethostname(name, max) != 0 || !name[0])
+        snprintf(name, nsize, "camera");
+    name[max] = '\0';
+    html_escape(name, (int) nsize);
+    snprintf(content, csize, "%s stream", rec_list[ri].tag[0] ? rec_list[ri].tag : "main");
+}
+
 int rec_fault_no_recording(const char *service)
 {
     send_fault((char *) service,
@@ -434,6 +450,152 @@ static int rec_cmp(const void *a, const void *b)
     return strcmp(((const rec_t *) a)->tag, ((const rec_t *) b)->tag);
 }
 
+/* ---------- the recorder's configuration and state ---------- */
+
+/* rmr's ring names, by its legacy [recording] stream index */
+static const char *const ring_names[] = {"main", "sub", "s1_main", "s1_sub", "s2_main", "s2_sub", "jpeg0", "s1_jpeg0", "s2_jpeg0"};
+
+/* The media profile a ring's stream is: main the first, sub the second */
+const char *rec_profile_of_ring(const char *ring)
+{
+    int i = strcmp(ring, "main") == 0 ? 0 : strcmp(ring, "sub") == 0 ? 1 : -1;
+
+    if (i < 0 || i >= service_ctx.profiles_num || !service_ctx.profiles[i].name)
+        return NULL;
+    return service_ctx.profiles[i].name;
+}
+
+static int is_true(const char *v)
+{
+    return strcmp(v, "true") == 0 || strcmp(v, "1") == 0 || strcmp(v, "yes") == 0 || strcmp(v, "on") == 0;
+}
+
+static int ring_ok(const char *s)
+{
+    size_t n = strlen(s);
+
+    if (n == 0 || n >= TAG_LEN)
+        return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!isalnum((unsigned char) s[i]) && s[i] != '_' && s[i] != '-')
+            return 0;
+    return 1;
+}
+
+static int tag_taken(char tags[][TAG_LEN], int n, const char *tag)
+{
+    for (int i = 0; i < n; i++)
+        if (strcmp(tags[i], tag) == 0)
+            return 1;
+    return 0;
+}
+
+/* The recorded streams, as rmr reads [recording] streams ("ring[:tag]", a
+ * comma list, at most three) or, without it, stream (an index): the first
+ * is untagged; another without a tag takes its ring's name up to the
+ * first "_", or the whole name when that is taken. */
+static void configure_streams(const char *streams, int legacy)
+{
+    char rings[3][TAG_LEN], tags[3][TAG_LEN], buf[256];
+    int n = 0;
+
+    snprintf(buf, sizeof(buf), "%s", streams ? streams : "");
+    for (char *save = NULL, *item = strtok_r(buf, ",", &save); item && n < 3; item = strtok_r(NULL, ",", &save)) {
+        char *tag = strchr(item, ':');
+        if (tag)
+            *tag++ = '\0';
+        item = trim(item);
+        tag = tag ? trim(tag) : NULL;
+        if (!ring_ok(item))
+            continue;
+        int dup = 0;
+        for (int i = 0; i < n; i++)
+            dup |= strcmp(rings[i], item) == 0;
+        if (dup)
+            continue;
+        char want[TAG_LEN] = "";
+        if (n > 0) {
+            if (tag && *tag) {
+                if (!ring_ok(tag))
+                    continue;
+                snprintf(want, sizeof(want), "%s", tag);
+            } else {
+                size_t len = strcspn(item, "_");
+                snprintf(want, sizeof(want), "%.*s", (int) len, item);
+                if (tag_taken(tags, n, want))
+                    snprintf(want, sizeof(want), "%s", item);
+            }
+            if (tag_taken(tags, n, want))
+                continue;
+        }
+        snprintf(rings[n], TAG_LEN, "%s", item);
+        snprintf(tags[n], TAG_LEN, "%s", want);
+        n++;
+    }
+    if (n == 0) {
+        if (legacy < 0 || legacy >= (int) (sizeof(ring_names) / sizeof(ring_names[0])))
+            legacy = 0;
+        snprintf(rings[0], TAG_LEN, "%s", ring_names[legacy]);
+        tags[0][0] = '\0';
+        n = 1;
+    }
+    for (int i = 0; i < n; i++) {
+        int ri = rec_by_tag(tags[i]);
+        if (ri < 0)
+            continue;
+        rec_list[ri].configured = 1;
+        snprintf(rec_list[ri].ring, TAG_LEN, "%s", rings[i]);
+    }
+}
+
+/* The recorder's state: recording.state prints key=value lines (enabled,
+ * mode, audio, stream, streams from its configuration; running, armed,
+ * writing from the running recorder) */
+/* The recorder's configuration and state, from recording.state while
+ * recording is on. A command that prints no key=value line, or fails, gives
+ * no state and no configured stream: the recordings are then the files' */
+static void load_state(void)
+{
+    char line[512], streams[256] = "";
+    int legacy = 0, lines = 0, rc;
+    FILE *p;
+
+    memset(&rec_state, 0, sizeof(rec_state));
+    if (!service_ctx.recording.enable || !service_ctx.recording.state || !service_ctx.recording.state[0]
+        || !(p = popen(service_ctx.recording.state, "r")))
+        return;
+    rec_state.audio = 1;
+    while (fgets(line, sizeof(line), p)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        char *v = strchr(line, '=');
+        if (!v)
+            continue;
+        *v++ = '\0';
+        lines++;
+        char *k = trim(line);
+        v = trim(v);
+        if (strcmp(k, "enabled") == 0)
+            rec_state.enabled = is_true(v);
+        else if (strcmp(k, "audio") == 0)
+            rec_state.audio = v[0] ? is_true(v) : 1;
+        else if (strcmp(k, "running") == 0)
+            rec_state.running = is_true(v);
+        else if (strcmp(k, "armed") == 0)
+            rec_state.armed = is_true(v);
+        else if (strcmp(k, "stream") == 0)
+            legacy = atoi(v);
+        else if (strcmp(k, "streams") == 0)
+            snprintf(streams, sizeof(streams), "%s", v);
+    }
+    rc = pclose(p);
+    if (!lines || rc == -1 || !WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
+        log_error("recording: the state command gave no state");
+        memset(&rec_state, 0, sizeof(rec_state));
+        return;
+    }
+    configure_streams(streams, legacy);
+}
+
 int rec_load(void)
 {
     char line[640];
@@ -444,15 +606,11 @@ int rec_load(void)
     loaded = 1;
     rec_now = time(NULL);
     rec_tz();
-    if (!service_ctx.search.list || !service_ctx.search.list[0])
-        return -1;
 
-    FILE *p = popen(service_ctx.search.list, "r");
-    if (!p) {
+    FILE *p = NULL;
+    if (service_ctx.search.list && service_ctx.search.list[0] && !(p = popen(service_ctx.search.list, "r")))
         log_error("search: cannot run the listing command");
-        return -1;
-    }
-    while (fgets(line, sizeof(line), p)) {
+    while (p && fgets(line, sizeof(line), p)) {
         long long mt, sz;
         int off = 0, kind;
         char tag[TAG_LEN];
@@ -490,7 +648,9 @@ int rec_load(void)
             s->end = s->start;
         rec_nsegs++;
     }
-    pclose(p);
+    if (p)
+        pclose(p);
+    load_state();
 
     /* recordings in token order, the untagged one first */
     int map[MAX_RECS];
@@ -505,7 +665,8 @@ int rec_load(void)
     for (int i = 0; i < rec_nsegs; i++)
         rec_segs[i].rec = map[rec_segs[i].rec];
 
-    qsort(rec_segs, rec_nsegs, sizeof(seg_t), seg_cmp);
+    if (rec_nsegs > 1) /* none at all when there is no listing: no array */
+        qsort(rec_segs, rec_nsegs, sizeof(seg_t), seg_cmp);
     for (int i = 0; i < rec_count; i++)
         rec_list[i].first = -1;
     for (int i = 0; i < rec_nsegs; i++) {
@@ -836,6 +997,11 @@ void rec_probe(int ri)
         return;
     r->probed = 1;
     r->tracks = TRK_VIDEO; /* the recorder always records video */
+    if (r->first < 0) {    /* nothing recorded yet: its configured tracks */
+        if (rec_state.audio)
+            r->tracks |= TRK_AUDIO;
+        return;
+    }
     /* the newest file may have just been opened: try the one before it too */
     for (int i = r->last, tries = 0; i >= r->first && i >= 0 && tries < 3; i--, tries++)
         if (rec_mp4_probe(rec_segs[i].path, &mi) == 0 && (mi.has_video || mi.has_audio)) {

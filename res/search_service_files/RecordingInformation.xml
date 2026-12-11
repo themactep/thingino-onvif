@@ -8,8 +8,8 @@
         <tt:Address>%SOURCE_ADDRESS%</tt:Address>
         <tt:VideoSourceToken>%VIDEO_SOURCE_TOKEN%</tt:VideoSourceToken>
     </tt:Source>
-    <tt:EarliestRecording>%EARLIEST%</tt:EarliestRecording>
-    <tt:LatestRecording>%LATEST%</tt:LatestRecording>
+%EARLIEST%
+%LATEST%
     <tt:Content>%CONTENT%</tt:Content>
 %TRACKS%
     <tt:RecordingStatus>%STATUS%</tt:RecordingStatus>

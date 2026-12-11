@@ -850,6 +850,8 @@ int process_json_conf_file(char *file)
     service_ctx.search.list = NULL;
     service_ctx.search.gap = 30;
     service_ctx.search.max_segment = 3600;
+    service_ctx.recording.enable = 0;
+    service_ctx.recording.state = NULL;
     memset(&service_ctx.audio, 0, sizeof(service_ctx.audio));
     service_ctx.audio.backchannel.output_level = 1;
     service_ctx.audio.backchannel.output_level_min = 1;
@@ -1220,6 +1222,19 @@ int process_json_conf_file(char *file)
                   service_ctx.search.enable,
                   service_ctx.search.list ? service_ctx.search.list : "",
                   service_ctx.search.gap);
+    }
+
+    // Recording Control: on when enabled and a state command is set
+    value = get_object_item(json_file, "recording");
+    if (value) {
+        JsonValue *en = get_object_item(value, "enable");
+        if (en && en->type == JSON_BOOL)
+            service_ctx.recording.enable = en->value.boolean ? 1 : 0;
+        else
+            get_int_from_json(&(service_ctx.recording.enable), value, "enable");
+        get_string_from_json(&(service_ctx.recording.state), value, "state");
+        if (service_ctx.recording.state == NULL || service_ctx.recording.state[0] == '\0')
+            service_ctx.recording.enable = 0;
     }
 
     // Load PTZ configuration from main configuration file. The step range

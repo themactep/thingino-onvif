@@ -27,7 +27,8 @@ PTZ preset tours created at runtime.
   "relays": [ ... ],     // relay outputs behavior and shell commands
   "imaging": [ ... ],    // imaging/IR-cut configuration
   "events": [ ... ],     // events support and file-driven inputs
-  "search": { ... }      // Recording Search over the recorder's files
+  "search": { ... },     // Recording Search over the recorder's files
+  "recording": { ... }   // Recording Control over the recorder's configuration
 }
 ```
 
@@ -120,6 +121,30 @@ the recorded runs are the `tns1:RecordingHistory/Recording/State` and
 `tns1:VideoSource/MotionAlarm` event. Searches are stateless (the SearchToken
 encodes the query); a few bytes per live search under `/tmp/onvif_search`
 count the results handed out and expire with the search's KeepAliveTime.
+
+Recording Control (`/onvif/recording_service`, read operations) describes the
+recorder as ONVIF recordings and jobs: the streams it is set to record (one
+recording each, as Recording Search names them, with the recordings on the
+storage), one job per configured stream, whose source is the media profile of
+its stream (`main` the first profile, `sub` the second).
+```
+"recording": {
+  "enable": true,
+  "state": "/usr/sbin/onvif-recording-state"
+}
+```
+
+`state` is a shell command printing `key=value` lines: `enabled`, `audio`,
+`stream` and `streams` (the recorder's configuration, raptor rmr's
+`[recording]` keys, `streams` read as rmr reads it) and `running` and `armed`
+(the running recorder). A command that prints no such line, or exits non-zero,
+gives no state and no configured stream. A job is `Active` when recording is
+enabled, else `Idle`; its state is `Active` while the recorder runs armed (also
+when it was switched on at run time with recording off in its configuration),
+`Error` when it is enabled but not running or not armed. Recordings, tracks and
+jobs cannot be created, changed or deleted (those operations fault
+`ter:ActionNotSupported`).
+The service is advertised only when `enable` is set and `state` is not empty.
 
 ## /etc/onvif.d/preset_tours.json
 Created and updated by the PTZ service at runtime (`ptz_service.c`). Holds the

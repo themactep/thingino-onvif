@@ -293,6 +293,12 @@ typedef struct {
     int max_segment; // seconds: a file whose name and mtime are further apart had a clock step
 } search_conf_t;
 
+// Recording Control over the recorder's configuration (recording_service.c)
+typedef struct {
+    int enable;
+    char *state; // shell command: the recorder's configuration and state as key=value lines
+} recording_conf_t;
+
 typedef struct {
     int port;
     char *username;
@@ -337,6 +343,7 @@ typedef struct {
     int imaging_num;
 
     search_conf_t search;
+    recording_conf_t recording;
 } service_context_t;
 
 // Expose global context

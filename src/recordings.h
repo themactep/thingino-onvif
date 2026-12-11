@@ -49,8 +49,16 @@ typedef struct {
     int first, last; /* its files in rec_segs[], sorted by start; first -1: none */
     int tracks;      /* TRK_*, from its newest file */
     int probed;
-    int recording; /* the newest file was written to within gap_seconds */
+    int recording;      /* the newest file was written to within gap_seconds */
+    int configured;     /* one of the streams the recorder is set to record */
+    char ring[TAG_LEN]; /* its stream (ring), when configured */
 } rec_t;
+
+/* The recorder's configuration and state, from recording.state */
+typedef struct {
+    int enabled, audio;
+    int running, armed;
+} rec_state_t;
 
 typedef struct {
     int has_video, has_audio;
@@ -64,9 +72,11 @@ extern int rec_nsegs;
 extern rec_t rec_list[MAX_RECS];
 extern int rec_count;
 extern time_t rec_now;
+extern rec_state_t rec_state;
 
 int rec_load(void);
 int rec_by_token(const char *token);
+const char *rec_profile_of_ring(const char *ring);
 void rec_probe(int ri);
 int rec_mp4_probe(const char *path, mp4_info_t *mi);
 
@@ -79,6 +89,7 @@ mxml_node_t *rec_child(mxml_node_t *parent, const char *name);
 const char *rec_node_text(mxml_node_t *node, char *buf, size_t size);
 const char *rec_video_source_token(void);
 void rec_device_address(char *buf, size_t size);
+void rec_source(int ri, char *name, size_t nsize, char *content, size_t csize);
 int rec_fault_no_recording(const char *service);
 int rec_fault_invalid_arg(const char *service, const char *detail);
 
