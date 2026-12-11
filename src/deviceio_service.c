@@ -222,7 +222,7 @@ int deviceio_set_relay_output_settings()
     mxml_node_t *node;
     const char *token = NULL;
 
-    node = get_element_ptr(node, "RelayOutput", "Body");
+    node = get_element_ptr(NULL, "RelayOutput", "Body");
     if (node != NULL) {
         token = get_attribute(node, "token");
     }
@@ -257,6 +257,11 @@ int deviceio_set_relay_output_state()
 
     if (token == NULL) {
         send_fault("deviceio_service", "Sender", "ter:InvalidArgVal", "ter:RelayToken", "Relay token", "Missing relay token");
+        return -1;
+    }
+
+    if (state == NULL) {
+        send_fault("deviceio_service", "Sender", "ter:InvalidArgVal", "ter:InvalidArgVal", "Logical state", "Missing LogicalState");
         return -1;
     }
 
