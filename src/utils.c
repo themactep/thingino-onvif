@@ -221,6 +221,26 @@ int sem_memory_post()
 }
 
 /**
+ * Free a subscription slot: clear the subscription and its pending bits
+ * (pull_notify, pull_send_initialized) on every event, so that messages the
+ * subscription did not pull are not delivered to the next one in the slot.
+ * The caller holds the semaphore.
+ * @param shm The shared memory
+ * @param sub_index The slot
+ */
+void free_subscription_slot(shm_t *shm, int sub_index)
+{
+    uint32_t mask = ~((uint32_t) 1 << sub_index);
+    int i;
+
+    memset(&shm->subscriptions[sub_index], '\0', sizeof(subscription_shm_t));
+    for (i = 0; i < MAX_EVENTS; i++) {
+        shm->events[i].pull_notify &= mask;
+        shm->events[i].pull_send_initialized &= mask;
+    }
+}
+
+/**
  * Initialize response buffer for XML logging with safety checks
  */
 void response_buffer_init(void)

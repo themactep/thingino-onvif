@@ -529,7 +529,7 @@ void clean_expired_subscriptions()
                          subs_evts->subscriptions[i].id,
                          subs_evts->subscriptions[i].used == SUB_PULL ? "PULL" : "PUSH",
                          expire_str);
-                memset(&subs_evts->subscriptions[i], '\0', sizeof(subscription_shm_t));
+                free_subscription_slot(subs_evts, i);
             }
         }
     }

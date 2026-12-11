@@ -138,8 +138,8 @@ int events_create_pull_point_subscription()
     subscription_id = (subscription_id == 65535) ? 1 : subscription_id + 1;
     for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
         if (subs_evts->subscriptions[i].used == SUB_UNUSED) {
+            free_subscription_slot(subs_evts, i);
             subs_evts->subscriptions[i].id = subscription_id;
-            memset(subs_evts->subscriptions[i].reference, '\0', CONSUMER_REFERENCE_MAX_SIZE);
             subs_evts->subscriptions[i].used = SUB_PULL;
             subs_evts->subscriptions[i].expire = expire_time;
             subs_evts->subscriptions[i].topic_expression[0] = '\0';
@@ -636,8 +636,8 @@ int events_subscribe()
     subscription_id = (subscription_id == 65535) ? 1 : subscription_id + 1;
     for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
         if (subs_evts->subscriptions[i].used == SUB_UNUSED) {
+            free_subscription_slot(subs_evts, i);
             subs_evts->subscriptions[i].id = subscription_id;
-            memset(subs_evts->subscriptions[i].reference, '\0', CONSUMER_REFERENCE_MAX_SIZE);
             strncpy(subs_evts->subscriptions[i].reference, address, CONSUMER_REFERENCE_MAX_SIZE - 1);
             subs_evts->subscriptions[i].used = SUB_PUSH;
             subs_evts->subscriptions[i].expire = expire_time;
@@ -1302,7 +1302,7 @@ int events_unsubscribe()
     subscription_type sub_type = subs_evts->subscriptions[sub_index].used;
     log_info("Unsubscribed: id=%d, slot=%d, type=%s", sub_id, sub_index, sub_type == SUB_PULL ? "PULL" : "PUSH");
 
-    memset(&(subs_evts->subscriptions[sub_index]), '\0', sizeof(subscription_shm_t));
+    free_subscription_slot(subs_evts, sub_index);
     sem_memory_post();
     destroy_shared_memory((void *) subs_evts, 0);
 
