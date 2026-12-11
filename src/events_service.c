@@ -498,7 +498,10 @@ int events_pull_messages()
         sem_memory_post();
         for (i = 0; i < service_ctx.events_num && i < MAX_EVENTS; i++) {
             sem_memory_wait();
-            if (subs_evts->events[i].pull_notify & (1 << sub_index)) {
+            // a string event with no value has nothing to send yet
+            if ((subs_evts->events[i].pull_notify & (1 << sub_index))
+                && !(service_ctx.events[i].string_value && !subs_evts->events[i].value[0]
+                     && !(subs_evts->events[i].pull_send_deleted & (1 << sub_index)))) {
                 at_least_one_message = 1;
                 sem_memory_post();
                 break;
@@ -558,10 +561,19 @@ int events_pull_messages()
                 continue;
             }
             if ((subs_evts->events[i].pull_notify & (1 << sub_index))) {
-                // a string event with no value yet waits for one
-                if (service_ctx.events[i].string_value && !subs_evts->events[i].value[0])
+                // a string event removed is Deleted, with its last value; one
+                // with no value yet waits for one
+                int deleted = service_ctx.events[i].string_value && (subs_evts->events[i].pull_send_deleted & (1 << sub_index));
+                if (service_ctx.events[i].string_value && !subs_evts->events[i].value[0] && !deleted) {
+                    // nothing to send until it has one, when the notify server marks it again
+                    if (c == 1)
+                        subs_evts->events[i].pull_notify &= ~(1 << sub_index);
                     continue;
-                if ((subs_evts->events[i].pull_send_initialized & (1 << sub_index))) {
+                }
+                if (deleted) {
+                    strcpy(property, "Deleted");
+                    to_iso_date(iso_str_3, sizeof(iso_str_3), subs_evts->events[i].e_time);
+                } else if ((subs_evts->events[i].pull_send_initialized & (1 << sub_index))) {
                     strcpy(property, "Initialized");
                     to_iso_date(iso_str_3, sizeof(iso_str_3), now);
                 } else {
@@ -569,7 +581,7 @@ int events_pull_messages()
                     to_iso_date(iso_str_3, sizeof(iso_str_3), subs_evts->events[i].e_time);
                 }
                 if (service_ctx.events[i].string_value) {
-                    snprintf(data_value, sizeof(data_value), "%s", subs_evts->events[i].value);
+                    snprintf(data_value, sizeof(data_value), "%s", deleted ? subs_evts->events[i].last : subs_evts->events[i].value);
                 } else if (subs_evts->events[i].is_on) {
                     if (service_ctx.events[i].topic != NULL && strcmp("tns1:Device/Trigger/Relay", service_ctx.events[i].topic) == 0) {
                         strcpy(data_value, "active");
@@ -611,6 +623,7 @@ int events_pull_messages()
 
                 if (c == 1) {
                     subs_evts->events[i].pull_send_initialized &= ~(1 << sub_index);
+                    subs_evts->events[i].pull_send_deleted &= ~(1 << sub_index);
                     subs_evts->events[i].pull_notify &= ~(1 << sub_index);
                 }
 

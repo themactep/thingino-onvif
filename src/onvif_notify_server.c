@@ -645,20 +645,31 @@ int handle_inotify_events(int fd, char *dir)
 
                 for (i = 0; i < service_ctx.events_num; i++) {
                     if (strcmp(service_ctx.events[i].input_file, input_file) == 0) {
-                        // A string event sends its file's content when that
-                        // changes; an empty file is one being written
-                        const char *send_value = value;
+                        // A string event is a property: its file appearing is
+                        // Initialized, its content changing Changed, the file
+                        // removed Deleted (with the last value); an empty
+                        // file is one being written
+                        const char *send_value = value, *op = "Changed";
                         char content[EVENT_VALUE_LEN];
                         if (service_ctx.events[i].string_value) {
                             int have = read_event_value(input_file, content, sizeof(content)) == 0;
                             sem_memory_wait();
-                            if (!have || strcmp(subs_evts->events[i].value, content) == 0) {
-                                if (event->mask & IN_DELETE)
-                                    subs_evts->events[i].value[0] = '\0';
+                            if (!have) {
+                                if (!(event->mask & IN_DELETE) || !subs_evts->events[i].value[0]) {
+                                    sem_memory_post();
+                                    continue;
+                                }
+                                op = "Deleted";
+                                memcpy(subs_evts->events[i].last, subs_evts->events[i].value, EVENT_VALUE_LEN);
+                                snprintf(content, sizeof(content), "%s", subs_evts->events[i].value);
+                                subs_evts->events[i].value[0] = '\0';
+                            } else if (strcmp(subs_evts->events[i].value, content) == 0) {
                                 sem_memory_post();
                                 continue;
+                            } else {
+                                op = subs_evts->events[i].value[0] ? "Changed" : "Initialized";
+                                snprintf(subs_evts->events[i].value, EVENT_VALUE_LEN, "%s", content);
                             }
-                            snprintf(subs_evts->events[i].value, EVENT_VALUE_LEN, "%s", content);
                             sem_memory_post();
                             send_value = content;
                         }
@@ -691,6 +702,13 @@ int handle_inotify_events(int fd, char *dir)
                                     if (is_topic_in_expression(subs_evts->subscriptions[j].topic_expression, service_ctx.events[i].topic)) {
                                         sub_count++;
                                         subs_evts->events[i].pull_notify |= (1 << j);
+                                        if (strcmp(op, "Initialized") == 0) {
+                                            subs_evts->events[i].pull_send_initialized |= (1 << j);
+                                            subs_evts->events[i].pull_send_deleted &= ~(1 << j);
+                                        } else if (strcmp(op, "Deleted") == 0) {
+                                            subs_evts->events[i].pull_send_deleted |= (1 << j);
+                                            subs_evts->events[i].pull_send_initialized &= ~(1 << j);
+                                        }
                                         log_debug("Event %d matches topic expression %s", i, subs_evts->subscriptions[j].topic_expression);
                                     }
                                 } else if (subs_evts->subscriptions[j].used == SUB_PUSH) {
@@ -698,7 +716,11 @@ int handle_inotify_events(int fd, char *dir)
                                     if (now > subs_evts->subscriptions[j].expire)
                                         continue;
                                     sub_count++;
-                                    send_notify(subs_evts->subscriptions[j].reference, i, subs_evts->events[i].e_time, "Changed", (char *) send_value);
+                                    send_notify(subs_evts->subscriptions[j].reference,
+                                                i,
+                                                subs_evts->events[i].e_time,
+                                                (char *) op,
+                                                (char *) send_value);
                                 }
                             }
                         } else {

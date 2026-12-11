@@ -241,6 +241,7 @@ void free_subscription_slot(shm_t *shm, int sub_index)
     for (i = 0; i < MAX_EVENTS; i++) {
         shm->events[i].pull_notify &= mask;
         shm->events[i].pull_send_initialized &= mask;
+        shm->events[i].pull_send_deleted &= mask;
     }
 }
 
