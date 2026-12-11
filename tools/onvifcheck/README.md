@@ -48,7 +48,10 @@ python onvifcheck.py --discover                     # WS-Discovery probe
     leave the head there);
   - `--allow-config`: `Set*` calls (imaging, relays), each restored after;
   - `--allow-preset-write`: SetPreset and RemovePreset (a head may keep positions in slots it
-    does not list).
+    does not list);
+  - `--allow-robust`: malformed security headers and malformed XML (`X-AUTH-4`, `X-PARSE-1`),
+    which a fragile server may not survive; a crash shows as no answer or as the web server's
+    502 for a CGI that died.
 - **The MAC gate:** opt-in tests run only when the camera's MAC, read over ONVIF, matches
   `--mac` (the whole MAC, or its last octets, at least two: `--mac 53:01`) or the fleet
   entry below, so a wrong address cannot move the wrong head.
@@ -106,8 +109,12 @@ replies as received, which can include a snapshot URI that carries an API key.
 Test IDs follow the ONVIF device test specifications
 ([onvif/testspecs](https://github.com/onvif/testspecs)) where one applies, for example
 `PTZ-1-1-1` or `EVENT-3-1-15`. The `X-*` tests are the tool's own: client behaviour Frigate,
-Home Assistant, go2rtc and Synology rely on, and checks that a setting the camera accepts
-actually takes effect.
+Home Assistant, go2rtc and Synology rely on, checks that a setting the camera accepts
+actually takes effect, and robustness checks: `X-EVENT-CB-1` to `-3` subscribe with callback
+addresses an event server cannot or should not use (https without a TLS client, loopback,
+multicast and broadcast hosts, user information, a line break) and end any subscription the
+camera accepts at once; `X-AUTH-4` and `X-PARSE-1` (`--allow-robust`) send malformed tokens
+and bodies and check that the server answers them and keeps answering.
 
 `tools/testspec_map.py` maps the official test cases and the Profile S, T and G features onto
 the tool's tests. It reads a clone of onvif/testspecs (`--testspecs` or `ONVIF_TESTSPECS`) and

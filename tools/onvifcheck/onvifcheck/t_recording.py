@@ -409,6 +409,103 @@ def t_jobstate_changed(r):
         _sub_call(r, addr, "wsnt", "Unsubscribe")
 
 
+PROFILE_SOURCE = "http://www.onvif.org/ver10/schema/Profile"
+
+
+def _spare_recording(r):
+    """The first recording whose GetRecordingOptions signals a spare job and
+    compatible media profiles, as the device test specification selects one
+    (without deleting a job when none does): (token, profiles) or None"""
+    for tok in _items(r):
+        rep = r.call("recording", "GetRecordingOptions", f"<RecordingToken>{tok}</RecordingToken>")
+        job = rep.x("trc:Options/trc:Job") if rep.ok else []
+        if not job:
+            continue
+        try:
+            spare = int(job[0].get("Spare") or 0)
+        except ValueError:
+            spare = 0
+        sources = (job[0].get("CompatibleSources") or "").split()
+        if spare > 0 and sources:
+            return tok, sources
+    return None
+
+
+def _job_modes(r):
+    rep = r.ok("recording", "GetRecordingJobs")
+    return {xt(j, "tt:JobToken", ""): xt(j, "tt:JobConfiguration/tt:Mode", "") for j in rep.x("trc:JobItem")}
+
+
+def _create_job(r, recording, profile, mode="Active"):
+    return r.call("recording", "CreateRecordingJob",
+                  f"<JobConfiguration><tt:RecordingToken>{recording}</tt:RecordingToken><tt:Mode>{mode}</tt:Mode>"
+                  f'<tt:Priority>1</tt:Priority><tt:Source><tt:SourceToken Type="{PROFILE_SOURCE}">'
+                  f"<tt:Token>{profile}</tt:Token></tt:SourceToken></tt:Source></JobConfiguration>")
+
+
+def _job_on_profile(r, delete_check):
+    """RECORDING-2-1-28 and -2-1-30: a job created Active on a recording with a
+    spare job, its JobState event and state; then deleted, and with
+    DELETE_CHECK gone from GetRecordingJobs. The jobs there before are put back
+    in their modes."""
+    from .t_events import _create, _filter, _sub_call
+    pick = _spare_recording(r)
+    if not pick:
+        r.na("no recording signals a spare job with compatible media profiles")
+    rec, sources = pick
+    before = _job_modes(r)
+    addr, _ = _create(r, _filter("tns1:RecordingConfig/JobState"))
+    job = None
+    try:
+        rep = _create_job(r, rec, sources[0])
+        if not r.check(rep.ok, f"CreateRecordingJob on {rec} from {sources[0]}: {rep.why()}"):
+            return
+        job = rep.t("trc:JobToken", "")
+        conf = rep.x("trc:JobConfiguration")
+        if not r.check(job and conf, "CreateRecordingJobResponse without JobToken or JobConfiguration"):
+            return
+        conf = conf[0]
+        for name, want in (("RecordingToken", rec), ("Mode", "Active"), ("Priority", "1"),
+                           ("Source/tt:SourceToken/tt:Token", sources[0])):
+            got = xt(conf, f"tt:{name}", "")
+            r.check(got == want, f"JobConfiguration {name.split('/')[0]}: {got!r}, sent {want!r}")
+        msgs = _jobstate_messages(r, addr, [job], op="Initialized")
+        state = r.ok("recording", "GetRecordingJobState", f"<JobToken>{job}</JobToken>")
+        st, src_st = state.t("trc:State/tt:State", ""), state.t("trc:State/tt:Sources/tt:State", "")
+        r.info(f"{job} on {rec} from {sources[0]}: event {msgs.get(job)}, state {st}, source {src_st}")
+        r.check(st in ("Active", "PartiallyActive"), f"{job}: State {st!r}, not Active")
+        r.check(src_st == "Active", f"{job}: Sources State {src_st!r}, not Active")
+        r.check(state.t("trc:State/tt:RecordingToken", "") == rec, f"{job}: RecordingToken not {rec}")
+        if r.check(job in msgs, f"no Initialized JobState message for {job}"):
+            r.check(msgs[job][1] == st, f"{job}: event State {msgs[job][1]!r}, GetRecordingJobState {st!r}")
+    finally:
+        if job:
+            gone = r.call("recording", "DeleteRecordingJob", f"<JobToken>{job}</JobToken>")
+            r.check(gone.ok, f"DeleteRecordingJob {job}: {gone.why()}")
+            now = _job_modes(r)
+            if delete_check:
+                r.check(job not in now, f"{job} still in GetRecordingJobs after DeleteRecordingJob")
+            for tok, mode in before.items():
+                if tok in now and now[tok] != mode:
+                    back = r.call("recording", "SetRecordingJobMode", f"<JobToken>{tok}</JobToken><Mode>{mode}</Mode>")
+                    r.check(back.ok, f"restoring {tok} to {mode}: {back.why()}")
+        _sub_call(r, addr, "wsnt", "Unsubscribe")
+
+
+@test("RECORDING-2-1-28", "CreateRecordingJob on a media profile: the job as sent, an Active JobState event and state",
+      "recording", cat=CONFIG, needs=("svc.recording", "svc.events"), profiles=("G",),
+      ref="Recording Control DTS RECORDING-2-1-28")
+def t_create_job(r):
+    _job_on_profile(r, delete_check=False)
+
+
+@test("RECORDING-2-1-30", "DeleteRecordingJob: a job created on a media profile is gone from GetRecordingJobs",
+      "recording", cat=CONFIG, needs=("svc.recording", "svc.events"), profiles=("G",),
+      ref="Recording Control DTS RECORDING-2-1-30")
+def t_delete_job(r):
+    _job_on_profile(r, delete_check=True)
+
+
 @test("SEARCH-4-1-1", "GetRecordingSummary: a time span and the recording count", "search",
       needs=("svc.search",), profiles=("G",), ref="Recording Search DTS SEARCH-4-1-1")
 def t_summary(r):

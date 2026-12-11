@@ -1,7 +1,7 @@
 name: onvifcheck
 
 # Builds the servers for the host and runs onvifcheck (vendored in tools/onvifcheck;
-# https://github.com/andylee77/onvifcheck) against them in a private network namespace, on the
+# https://github.com/thingino/onvifcheck) against them in a private network namespace, on the
 # change and on its base, then compares the two runs test by test. The job fails only when a test
 # is worse than on the base, so the tests master itself still fails do not hold a pull request
 # back. The comparison is the job summary; both runs are an artifact. build.yml builds and runs
@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # bump with the vendored copy in tools/onvifcheck; it selects the cache
-  ONVIFCHECK_VERSION: v0.1.2
+  ONVIFCHECK_VERSION: v0.2.0
 
 jobs:
   onvifcheck:

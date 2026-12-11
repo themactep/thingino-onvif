@@ -18,7 +18,8 @@ SESSION = "session"    # temporary server state it cleans up (event subscription
 CONFIG = "config"      # Set* calls, restored afterwards; --allow-config
 MOVE = "move"          # PTZ or focus motion; --allow-move and a MAC match
 PRESET = "preset"      # writes a preset slot; --allow-preset-write
-CATS = (READ, SESSION, CONFIG, MOVE, PRESET)
+ROBUST = "robust"      # malformed requests a fragile server may not survive; --allow-robust
+CATS = (READ, SESSION, CONFIG, MOVE, PRESET, ROBUST)
 
 PASS, WARN, FAIL, ERROR, NA, SKIP = "PASS", "WARN", "FAIL", "ERROR", "N/A", "SKIP"
 RANK = {PASS: 0, WARN: 1, FAIL: 2, ERROR: 3}
@@ -429,7 +430,8 @@ class Context:
 
     def _gate(self, t):
         if t.cat not in self.allow:
-            flag = {CONFIG: "--allow-config", MOVE: "--allow-move", PRESET: "--allow-preset-write"}.get(t.cat, "")
+            flag = {CONFIG: "--allow-config", MOVE: "--allow-move", PRESET: "--allow-preset-write",
+                    ROBUST: "--allow-robust"}.get(t.cat, "")
             return SKIP, [f"{t.cat} test; needs {flag}"]
         if t.cat in (MOVE, PRESET, CONFIG) and self.mac_ok is not True:
             return SKIP, ["writes or moves: needs --cam NAME or --mac matching the camera's MAC"

@@ -1,8 +1,8 @@
 # onvifcheck (vendored)
 
-- Source: https://github.com/andylee77/onvifcheck
-- Commit: 2f4a8b505e88b9c5b25ab9f59d76c7f9c8cdf087
-- Version: v0.1.2 (2026-12-11)
+- Source: https://github.com/thingino/onvifcheck
+- Commit: fc407f573d9d4a576d5f3d6f7d6b4fbef2692e72
+- Version: v0.2.0 (2026-12-11)
 - License: MIT (see `LICENSE`)
 
 This is the upstream tree copied verbatim, minus `.git`, so CI does not depend

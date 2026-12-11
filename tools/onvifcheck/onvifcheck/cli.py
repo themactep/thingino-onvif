@@ -12,10 +12,10 @@ import sys
 
 from . import report
 from .camfleet import CamLookupError, cam_lookup
-from .core import CATS, CONFIG, MOVE, PRESET, READ, SESSION, TESTS, Context
+from .core import CATS, CONFIG, MOVE, PRESET, READ, ROBUST, SESSION, TESTS, Context
 
 # importing the suites registers their tests
-from . import t_device, t_media, t_rtsp, t_ptz, t_imaging, t_events, t_deviceio, t_recording, t_clients  # noqa: F401,E401
+from . import t_device, t_media, t_rtsp, t_ptz, t_imaging, t_events, t_deviceio, t_recording, t_clients, t_robust  # noqa: F401,E401
 
 def fleet_lookup(path, name):
     """-> (ip, mac) from a fleet file, by unit name or the tail of its MAC.
@@ -84,6 +84,8 @@ def main(argv=None):
                     help="run Set* tests (imaging, relays); each restores what it changed")
     ap.add_argument("--allow-preset-write", action="store_true",
                     help="run SetPreset/RemovePreset (a board may hold positions it does not list)")
+    ap.add_argument("--allow-robust", action="store_true",
+                    help="send malformed security headers and XML (a fragile server may crash)")
     ap.add_argument("--no-session", action="store_true", help="skip event subscriptions")
     ap.add_argument("--preset", help="preset token for the GotoPreset test (default: home, else the first)")
     ap.add_argument("--relay", help="relay token for the relay toggle test (default: all)")
@@ -155,6 +157,7 @@ def main(argv=None):
     allow |= {MOVE} if a.allow_move else set()
     allow |= {CONFIG} if a.allow_config else set()
     allow |= {PRESET} if a.allow_preset_write else set()
+    allow |= {ROBUST} if a.allow_robust else set()
 
     ctx = Context(host, a.port, a.user, a.password, auth=a.auth, timeout=a.timeout, allow=allow,
                   expect_mac=mac, name=name, validate=not a.no_schema, strict_schema=a.strict_schema, args=a)
