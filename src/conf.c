@@ -1440,6 +1440,7 @@ int process_json_conf_file(char *file)
             event_t *ev = &service_ctx.events[service_ctx.events_num - 1];
             ev->topic = NULL;
             ev->input_file = NULL;
+            ev->string_value = 0;
             ev->sources_num = 0;
             for (int s = 0; s < MAX_EVENT_SOURCES; s++) {
                 ev->sources[s].name = NULL;
@@ -1660,6 +1661,7 @@ int process_json_conf_file(char *file)
             ev->topic = (char *) malloc(strlen("tns1:Device/Trigger/Relay") + 1);
             strcpy(ev->topic, "tns1:Device/Trigger/Relay");
             log_debug("topic: tns1:Device/Trigger/Relay");
+            ev->string_value = 0;
             ev->sources_num = 0;
             for (int s = 0; s < MAX_EVENT_SOURCES; s++) {
                 ev->sources[s].name = NULL;

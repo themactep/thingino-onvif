@@ -478,14 +478,19 @@ int send_notify(char *reference, int alarm_index, time_t e_time, char *property,
 void sync_events(int sub_index)
 {
     int i;
-    char value[8];
+    char value[EVENT_VALUE_LEN];
     time_t now;
 
     log_info("Synchronization requested");
 
     for (i = 0; i < service_ctx.events_num; i++) {
         if (is_topic_in_expression(subs_evts->subscriptions[sub_index].topic_expression, service_ctx.events[i].topic)) {
-            if (access(service_ctx.events[i].input_file, F_OK) == 0)
+            if (service_ctx.events[i].string_value) {
+                // a string event with no value yet has nothing to send
+                if (!subs_evts->events[i].value[0])
+                    continue;
+                snprintf(value, sizeof(value), "%s", subs_evts->events[i].value);
+            } else if (access(service_ctx.events[i].input_file, F_OK) == 0)
                 strcpy(value, "true");
             else
                 strcpy(value, "false");
@@ -640,6 +645,23 @@ int handle_inotify_events(int fd, char *dir)
 
                 for (i = 0; i < service_ctx.events_num; i++) {
                     if (strcmp(service_ctx.events[i].input_file, input_file) == 0) {
+                        // A string event sends its file's content when that
+                        // changes; an empty file is one being written
+                        const char *send_value = value;
+                        char content[EVENT_VALUE_LEN];
+                        if (service_ctx.events[i].string_value) {
+                            int have = read_event_value(input_file, content, sizeof(content)) == 0;
+                            sem_memory_wait();
+                            if (!have || strcmp(subs_evts->events[i].value, content) == 0) {
+                                if (event->mask & IN_DELETE)
+                                    subs_evts->events[i].value[0] = '\0';
+                                sem_memory_post();
+                                continue;
+                            }
+                            snprintf(subs_evts->events[i].value, EVENT_VALUE_LEN, "%s", content);
+                            sem_memory_post();
+                            send_value = content;
+                        }
                         now = time(NULL);
                         sub_count = 0;
                         sem_memory_wait();
@@ -651,7 +673,7 @@ int handle_inotify_events(int fd, char *dir)
                         }
 
                         int allow = 1;
-                        if (service_ctx.events_min_interval_ms > 0) {
+                        if (service_ctx.events_min_interval_ms > 0 && !service_ctx.events[i].string_value) {
                             long diff_ms = (long) (now - last_emit_time[i]) * 1000L;
                             if (diff_ms < service_ctx.events_min_interval_ms) {
                                 allow = 0; // Suppress notification due to debounce
@@ -676,7 +698,7 @@ int handle_inotify_events(int fd, char *dir)
                                     if (now > subs_evts->subscriptions[j].expire)
                                         continue;
                                     sub_count++;
-                                    send_notify(subs_evts->subscriptions[j].reference, i, subs_evts->events[i].e_time, "Changed", value);
+                                    send_notify(subs_evts->subscriptions[j].reference, i, subs_evts->events[i].e_time, "Changed", (char *) send_value);
                                 }
                             }
                         } else {
@@ -885,6 +907,11 @@ int main(int argc, char **argv)
     }
     sem_memory_wait();
     memset(subs_evts, '\0', sizeof(shm_t));
+    // string events start with what their files hold
+    for (i = 0; i < service_ctx.events_num && i < MAX_EVENTS; i++) {
+        if (service_ctx.events[i].string_value && service_ctx.events[i].input_file)
+            read_event_value(service_ctx.events[i].input_file, subs_evts->events[i].value, EVENT_VALUE_LEN);
+    }
     sem_memory_post();
 
     // Log events
@@ -950,6 +977,9 @@ int main(int argc, char **argv)
             }
         } else { // Inotify interface is not available
             for (i = 0; i < service_ctx.events_num; i++) {
+                // string events need inotify
+                if (service_ctx.events[i].string_value)
+                    continue;
                 acc = access(service_ctx.events[i].input_file, F_OK);
 
                 if ((subs_evts->events[i].is_on != ALARM_ON) && (acc == 0)) {

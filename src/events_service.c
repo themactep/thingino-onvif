@@ -558,6 +558,9 @@ int events_pull_messages()
                 continue;
             }
             if ((subs_evts->events[i].pull_notify & (1 << sub_index))) {
+                // a string event with no value yet waits for one
+                if (service_ctx.events[i].string_value && !subs_evts->events[i].value[0])
+                    continue;
                 if ((subs_evts->events[i].pull_send_initialized & (1 << sub_index))) {
                     strcpy(property, "Initialized");
                     to_iso_date(iso_str_3, sizeof(iso_str_3), now);
@@ -565,7 +568,9 @@ int events_pull_messages()
                     strcpy(property, "Changed");
                     to_iso_date(iso_str_3, sizeof(iso_str_3), subs_evts->events[i].e_time);
                 }
-                if (subs_evts->events[i].is_on) {
+                if (service_ctx.events[i].string_value) {
+                    snprintf(data_value, sizeof(data_value), "%s", subs_evts->events[i].value);
+                } else if (subs_evts->events[i].is_on) {
                     if (service_ctx.events[i].topic != NULL && strcmp("tns1:Device/Trigger/Relay", service_ctx.events[i].topic) == 0) {
                         strcpy(data_value, "active");
                     } else {
@@ -1118,10 +1123,22 @@ int events_get_event_properties()
                 return -1;
             }
 
-            const char *item_name, *item_type;
-            event_data_item(service_ctx.events[i].topic, &item_name, &item_type);
-            strcpy(data_name, item_name);
-            strcpy(data_type, item_type);
+            if (service_ctx.events[i].string_value) {
+                // one description per topic, whatever its sources' values
+                int seen = 0;
+                for (int k = 0; k < i && !seen; k++)
+                    seen = service_ctx.events[k].string_value && service_ctx.events[k].topic
+                           && strcmp(service_ctx.events[k].topic, service_ctx.events[i].topic) == 0;
+                if (seen)
+                    continue;
+                strcpy(data_name, "State");
+                strcpy(data_type, "xsd:string");
+            } else {
+                const char *item_name, *item_type;
+                event_data_item(service_ctx.events[i].topic, &item_name, &item_type);
+                strcpy(data_name, item_name);
+                strcpy(data_type, item_type);
+            }
 
             // Ensure we have valid strings to prevent null pointer dereference
             char sources_xml[512];

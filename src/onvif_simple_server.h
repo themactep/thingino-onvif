@@ -125,6 +125,7 @@ typedef struct {
     event_source_t sources[MAX_EVENT_SOURCES];
     int sources_num;
     char *input_file;
+    int string_value; // the value is the first word of input_file, not whether it exists
 } event_t;
 
 typedef struct {
