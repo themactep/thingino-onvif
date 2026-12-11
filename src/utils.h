@@ -33,7 +33,7 @@
 #define MAX_IMAGING_ENTRIES 4
 #define MAX_SUBSCRIPTIONS 32 // MAX 32 - Increased from 8 to prevent subscription flooding
 #define EVENT_VALUE_LEN 16
-#define MAX_EVENTS 8         // MAX 32
+#define MAX_EVENTS 16 // MAX 32
 #define CONSUMER_REFERENCE_MAX_SIZE 256
 
 #define EVENTS_NONE 0
