@@ -4,6 +4,9 @@
 - A subscription id is not handed out again at once when its subscription
   ends: a late request to the old address (sub=<id>) faults, and does not
   reach the next subscription.
+- A PullMessages that is still waiting (its Timeout) when its subscription is
+  unsubscribed must not deliver, or take, the messages of a subscription that
+  takes the freed slot meanwhile, nor set that subscription's termination time.
 
 Each case runs onvif_notify_server and the events_service CGI against each
 other through their shared memory, with the stock res/onvif.json. Both use
@@ -25,6 +28,7 @@ would take the place of the config's; the cases are skipped when it does.
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -242,6 +246,28 @@ class PullAndSyncIdsTest(unittest.TestCase):
                 f.seek(at[0])
                 f.write((65534).to_bytes(4, "little"))
             self.assertEqual([self.subscribe() for _ in range(3)], [65535, 2, 3])  # 1 is still in use
+        self.in_namespace(case)
+
+    def test_a_waiting_pull_leaves_the_next_subscription_alone(self):
+        def case():
+            first = self.subscribe("<InitialTerminationTime>PT300S</InitialTerminationTime>")
+            self.pull(first)  # its Initialized messages: nothing is left to pull
+            waiting = self.start_call("PullMessages", "<Timeout>PT5S</Timeout><MessageLimit>10</MessageLimit>", first)
+            time.sleep(0.5)  # now in its wait
+            self.assertIn("UnsubscribeResponse", self.call("Unsubscribe", sub=first))
+            second = self.subscribe(topic_filter(MOTION) + "<InitialTerminationTime>PT20S</InitialTerminationTime>")
+            self.assertEqual(self.slots(), {0: second}, "the second subscription did not take the freed slot")
+            time.sleep(0.5)  # the waiting pull polls every 100 ms
+            out, err = waiting.communicate(timeout=15)
+            stale = self.finish(subprocess.CompletedProcess(waiting.args, waiting.returncode, out, err))
+            self.assertEqual(topics(stale), [], "the unsubscribed pull delivered the new subscription's messages")
+            self.assertIn("ResourceUnknownFault", stale)
+            body = self.pull(second)
+            self.assertEqual(topics(body), [MOTION])
+            m = re.search(r"<tev:TerminationTime>([^<]+)</tev:TerminationTime>", body)
+            self.assertIsNotNone(m, body)
+            left = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ")) - time.time()
+            self.assertLess(left, 60, f"the second subscription's termination time was moved to {m.group(1)}")
         self.in_namespace(case)
 
 
