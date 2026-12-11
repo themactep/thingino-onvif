@@ -36,7 +36,7 @@
                                       UsernameToken="true"
                                       HttpDigest="true"
                                       RELToken="false"
-                                      MaxUsers="0"
+                                      MaxUsers="1"
                                       MaxUserNameLength="32"
                                       MaxPasswordLength="64"/>
                         <tds:System DiscoveryResolve="true"

@@ -758,10 +758,103 @@ int device_get_scopes()
     return ret;
 }
 
+/* the name of a child element, without its namespace prefix */
+static int element_is(mxml_node_t *node, const char *name)
+{
+    const char *el = (mxmlGetType(node) == MXML_TYPE_ELEMENT) ? mxmlGetElement(node) : NULL;
+    const char *colon;
+
+    if (el == NULL)
+        return 0;
+    colon = strrchr(el, ':');
+    return strcmp(colon ? colon + 1 : el, name) == 0;
+}
+
+/* 1 when every <name> child of the request element names the configured
+ * account (directly, or as the Username inside it when inner is set);
+ * 0 when one names another user or none is given */
+static int request_names_only_the_account(const char *op, const char *name, const char *inner)
+{
+    mxml_node_t *req = get_element_ptr(NULL, (char *) op, "Body");
+    mxml_node_t *child;
+    int seen = 0;
+
+    if ((req == NULL) || (service_ctx.username == NULL))
+        return 0;
+    for (child = mxmlGetFirstChild(req); child != NULL; child = mxmlGetNextSibling(child)) {
+        const char *user;
+
+        if (!element_is(child, name))
+            continue;
+        if (inner) {
+            user = get_element_in_element(inner, child);
+        } else {
+            mxml_node_t *t = mxmlGetFirstChild(child);
+
+            while (t && mxmlGetType(t) != MXML_TYPE_TEXT)
+                t = mxmlGetNextSibling(t);
+            user = t ? mxmlGetText(t, NULL) : NULL;
+        }
+        if ((user == NULL) || (strcmp(user, service_ctx.username) != 0))
+            return 0;
+        seen = 1;
+    }
+    return seen;
+}
+
+/* the account name as XML character data */
+static void xml_escape(const char *in, char *out, size_t size)
+{
+    size_t o = 0;
+
+    for (; *in && o + 7 < size; in++) {
+        const char *r = NULL;
+
+        switch (*in) {
+        case '&':
+            r = "&amp;";
+            break;
+        case '<':
+            r = "&lt;";
+            break;
+        case '>':
+            r = "&gt;";
+            break;
+        case '"':
+            r = "&quot;";
+            break;
+        case '\'':
+            r = "&apos;";
+            break;
+        }
+        if (r) {
+            strcpy(&out[o], r);
+            o += strlen(r);
+        } else {
+            out[o++] = *in;
+        }
+    }
+    out[o] = '\0';
+}
+
 int device_get_users()
 {
-    // For security reason, returns empty message instead of service_ctx.user
-    send_empty_response("tds", "GetUsers");
+    long size;
+    char user[MAX_LEN];
+
+    /* The answer has been empty since f80e869 (roleo, "Disable GetUsers
+     * method"), when GetUsers was PRE_AUTH and the list would have handed
+     * the account name to anyone; it needs credentials since cdd6205. List
+     * the one account, never its password (Core 8.4.3); anonymous mode has
+     * no account to list. */
+    if (service_ctx.username == NULL) {
+        send_empty_response("tds", "GetUsers");
+        return 0;
+    }
+    xml_escape(service_ctx.username, user, sizeof(user));
+    size = cat(NULL, "device_service_files/GetUsers.xml", 2, "%USER%", user);
+    output_http_headers(size);
+    return cat("stdout", "device_service_files/GetUsers.xml", 2, "%USER%", user);
 }
 
 int device_get_wsdl_url()
@@ -1401,7 +1494,7 @@ int device_create_users()
     send_fault("device_service",
                "Receiver",
                "ter:Action",
-               "ter:MaxUsers",
+               "ter:TooManyUsers",
                "Maximum users reached",
                "The maximum number of users supported by the device has been reached");
     return -1;
@@ -1409,10 +1502,11 @@ int device_create_users()
 
 int device_delete_users()
 {
-    const char *username = get_element("Username", "Body");
-    if (username == NULL || username[0] == '\0') {
-        send_fault("device_service", "Sender", "ter:InvalidArgVal", "ter:UsernameMissing",
-                   "Username missing", "No username was provided");
+    /* get_element("Username", "Body") also matches the WS-Security
+     * header's Username; read the names inside the request, every one
+     * (Core 8.4.5: ter:UsernameMissing for a name that does not exist). */
+    if (!request_names_only_the_account("DeleteUsers", "Username", NULL)) {
+        send_fault("device_service", "Sender", "ter:InvalidArgVal", "ter:UsernameMissing", "Username missing", "No such user");
         return -1;
     }
     // On devices with fixed user accounts, we accept the call silently
@@ -1423,6 +1517,11 @@ int device_delete_users()
 
 int device_set_user()
 {
+    /* Core 8.4.6: ter:UsernameMissing for a name that does not exist */
+    if (!request_names_only_the_account("SetUser", "User", "Username")) {
+        send_fault("device_service", "Sender", "ter:InvalidArgVal", "ter:UsernameMissing", "Username missing", "No such user");
+        return -1;
+    }
     // Accept without error; password changes on embedded devices are
     // handled outside of ONVIF scope (e.g., via web UI or /etc/passwd)
     send_empty_response("tds", "SetUser");
