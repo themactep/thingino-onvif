@@ -3,11 +3,9 @@
                    xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl">
     <SOAP-ENV:Body>
         <timg:GetServiceCapabilitiesResponse>
-            <timg:Capabilities>
-                <timg:ImageStabilization>%IMAGE_STABILIZATION%</timg:ImageStabilization>
-                <timg:ImagingPresets>%IMAGING_PRESETS%</timg:ImagingPresets>
-                <timg:AdaptablePreset>%ADAPTABLE_PRESET%</timg:AdaptablePreset>
-            </timg:Capabilities>
+            <timg:Capabilities ImageStabilization="%IMAGE_STABILIZATION%"
+                               Presets="%IMAGING_PRESETS%"
+                               AdaptablePreset="%ADAPTABLE_PRESET%"/>
         </timg:GetServiceCapabilitiesResponse>
     </SOAP-ENV:Body>
 </SOAP-ENV:Envelope>
