@@ -157,7 +157,7 @@ int deviceio_get_relay_outputs()
             if (service_ctx.relay_outputs[i].idle_state == IDLE_STATE_OPEN)
                 strcpy(idle_state, "open");
             else
-                strcpy(idle_state, "close");
+                strcpy(idle_state, "closed");
             size += cat(dest, "deviceio_service_files/GetRelayOutputs_item.xml", 4, "%RELAY_OUTPUT_TOKEN%", token, "%RELAY_IDLE_STATE%", idle_state);
         }
         size += cat(dest, "deviceio_service_files/GetRelayOutputs_footer.xml", 0);
@@ -194,7 +194,7 @@ int deviceio_get_relay_output_options()
                 if (service_ctx.relay_outputs[i].idle_state == IDLE_STATE_OPEN) {
                     strcpy(idle_state, "open");
                 } else {
-                    strcpy(idle_state, "close");
+                    strcpy(idle_state, "closed");
                 }
                 size += cat(dest, "deviceio_service_files/GetRelayOutputOptions_item.xml", 2, "%RELAY_OUTPUT_TOKEN%", stoken);
             }
@@ -207,7 +207,7 @@ int deviceio_get_relay_output_options()
                 if (service_ctx.relay_outputs[itoken].idle_state == IDLE_STATE_OPEN) {
                     strcpy(idle_state, "open");
                 } else {
-                    strcpy(idle_state, "close");
+                    strcpy(idle_state, "closed");
                 }
                 size += cat(dest, "deviceio_service_files/GetRelayOutputOptions_item.xml", 2, "%RELAY_OUTPUT_TOKEN%", stoken);
             }
@@ -290,20 +290,23 @@ int deviceio_set_relay_output_state()
         return -2;
     }
 
-    // Determine which command to execute
-    if (strcasecmp("active", state) == 0) {
-        if (service_ctx.relay_outputs[itoken].idle_state == IDLE_STATE_OPEN) {
-            sprintf(sys_command, service_ctx.relay_outputs[itoken].close);
-        } else {
-            sprintf(sys_command, service_ctx.relay_outputs[itoken].open);
-        }
-    } else {
-        if (service_ctx.relay_outputs[itoken].idle_state == IDLE_STATE_OPEN) {
-            sprintf(sys_command, service_ctx.relay_outputs[itoken].open);
-        } else {
-            sprintf(sys_command, service_ctx.relay_outputs[itoken].close);
-        }
+    if ((state == NULL) || ((strcasecmp("active", state) != 0) && (strcasecmp("inactive", state) != 0))) {
+        send_fault("deviceio_service", "Sender", "ter:InvalidArgVal", "ter:InvalidArgVal", "Logical state", "LogicalState must be active or inactive");
+        return -3;
     }
+
+    // Determine which command to execute; the configured command is data,
+    // never a format string
+    const char *cmd;
+    if (strcasecmp("active", state) == 0) {
+        cmd = (service_ctx.relay_outputs[itoken].idle_state == IDLE_STATE_OPEN) ? service_ctx.relay_outputs[itoken].close
+                                                                                : service_ctx.relay_outputs[itoken].open;
+    } else {
+        cmd = (service_ctx.relay_outputs[itoken].idle_state == IDLE_STATE_OPEN) ? service_ctx.relay_outputs[itoken].open
+                                                                                : service_ctx.relay_outputs[itoken].close;
+    }
+    if (cmd != NULL)
+        snprintf(sys_command, sizeof(sys_command), "%s", cmd);
 
     if (sys_command[0] != '\0') {
         run_command_silent(sys_command);

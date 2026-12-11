@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope"
-                   xmlns:tmd="http://www.onvif.org/ver10/deviceIO/wsdl">
+                   xmlns:tds="http://www.onvif.org/ver10/device/wsdl">
     <SOAP-ENV:Body>
-        <tmd:SetRelayOutputStateResponse/>
+        <tds:SetRelayOutputStateResponse/>
     </SOAP-ENV:Body>
 </SOAP-ENV:Envelope>
