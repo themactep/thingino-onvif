@@ -184,7 +184,7 @@ int main(int argc, char **argv)
         tmp = argv[argc - 1];
         if ((strstr(tmp, "device_service") != NULL) || (strstr(tmp, "media_service") != NULL) || (strstr(tmp, "media2_service") != NULL)
             || (strstr(tmp, "ptz_service") != NULL) || (strstr(tmp, "events_service") != NULL) || (strstr(tmp, "deviceio_service") != NULL)
-            || (strstr(tmp, "imaging_service") != NULL)) {
+            || (strstr(tmp, "imaging_service") != NULL) || (strstr(tmp, "search_service") != NULL)) {
             tmp = argv[argc - 1];
         } else {
             tmp = argv[0];
@@ -557,6 +557,9 @@ int main(int argc, char **argv)
         if ((strcasecmp("imaging_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
             pre_auth = 1;
         }
+        if ((strcasecmp("search_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
+            pre_auth = 1;
+        }
         if (!pre_auth) {
             // Not in PRE_AUTH allowlist: require auth, but no user is configured, so always fail
             auth_error = 12;
@@ -597,6 +600,11 @@ int main(int argc, char **argv)
 
     // Imaging (timg): GetServiceCapabilities is PRE_AUTH per spec
     if ((strcasecmp("imaging_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
+        auth_error = 0;
+    }
+
+    // Recording Search (tse): GetServiceCapabilities is PRE_AUTH (Core 5.9.2)
+    if ((strcasecmp("search_service", prog_name) == 0) && (strcasecmp("GetServiceCapabilities", method) == 0)) {
         auth_error = 0;
     }
 

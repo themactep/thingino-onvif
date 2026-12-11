@@ -27,6 +27,7 @@
 #include "media_service.h"
 #include "onvif_simple_server.h"
 #include "ptz_service.h"
+#include "search_service.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -40,6 +41,11 @@ static int condition_adv_fault_if_set(void)
 static int condition_adv_enable_media2(void)
 {
     return service_ctx.adv_enable_media2 == 1;
+}
+
+static int condition_search_enabled(void)
+{
+    return service_ctx.search.enable == 1;
 }
 
 // Dispatch table - clean, maintainable, and extensible
@@ -235,6 +241,18 @@ static const onvif_method_entry_t onvif_dispatch_table[] = {
     {"media2_service", "SetSynchronizationPoint", media2_set_synchronization_point, condition_adv_enable_media2},
     {"media2_service", "GetVideoEncoderInstances", media2_get_video_encoder_instances, condition_adv_enable_media2},
 
+    // Recording Search service methods (when search is configured)
+    {"search_service", "GetServiceCapabilities", search_get_service_capabilities, condition_search_enabled},
+    {"search_service", "GetRecordingSummary", search_get_recording_summary, condition_search_enabled},
+    {"search_service", "GetRecordingInformation", search_get_recording_information, condition_search_enabled},
+    {"search_service", "GetMediaAttributes", search_get_media_attributes, condition_search_enabled},
+    {"search_service", "FindRecordings", search_find_recordings, condition_search_enabled},
+    {"search_service", "GetRecordingSearchResults", search_get_recording_search_results, condition_search_enabled},
+    {"search_service", "FindEvents", search_find_events, condition_search_enabled},
+    {"search_service", "GetEventSearchResults", search_get_event_search_results, condition_search_enabled},
+    {"search_service", "GetSearchState", search_get_search_state, condition_search_enabled},
+    {"search_service", "EndSearch", search_end_search, condition_search_enabled},
+
     // Sentinel entry - marks end of table
     {NULL, NULL, NULL, NULL}};
 
@@ -284,6 +302,8 @@ int dispatch_onvif_method(const char *service, const char *method)
         return events_unsupported(method);
     } else if (strcasecmp("imaging_service", service) == 0) {
         return imaging_unsupported(method);
+    } else if (strcasecmp("search_service", service) == 0) {
+        return search_unsupported(method);
     } else {
         return device_unsupported(method); // Default fallback
     }

@@ -1,0 +1,16 @@
+<%ELEMENT%>
+    <tt:RecordingToken>%RECORDING_TOKEN%</tt:RecordingToken>
+    <tt:Source>
+        <tt:SourceId>%SOURCE_ID%</tt:SourceId>
+        <tt:Name>%SOURCE_NAME%</tt:Name>
+        <tt:Location>%SOURCE_LOCATION%</tt:Location>
+        <tt:Description>%SOURCE_DESCRIPTION%</tt:Description>
+        <tt:Address>%SOURCE_ADDRESS%</tt:Address>
+        <tt:VideoSourceToken>%VIDEO_SOURCE_TOKEN%</tt:VideoSourceToken>
+    </tt:Source>
+    <tt:EarliestRecording>%EARLIEST%</tt:EarliestRecording>
+    <tt:LatestRecording>%LATEST%</tt:LatestRecording>
+    <tt:Content>%CONTENT%</tt:Content>
+%TRACKS%
+    <tt:RecordingStatus>%STATUS%</tt:RecordingStatus>
+</%ELEMENT%>

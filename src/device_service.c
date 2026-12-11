@@ -20,6 +20,7 @@
 #include "log.h"
 #include "mxml_wrapper.h"
 #include "onvif_simple_server.h"
+#include "search_service.h"
 #include "utils.h"
 
 #include <arpa/inet.h>
@@ -59,6 +60,7 @@ int device_get_services()
     char deviceio_service_address[MAX_LEN];
     char imaging_service_address[MAX_LEN];
     char imaging_service_block[1024];
+    char search_block[512];
     char port[8];
     const char *cap;
 
@@ -88,6 +90,9 @@ int device_get_services()
     } else {
         imaging_service_block[0] = '\0';
     }
+
+    cap = get_element("IncludeCapability", "Body");
+    search_service_block(search_block, sizeof(search_block), address, port, (cap != NULL) && (strcasecmp(cap, "true") == 0));
 
     if ((service_ctx.events_enable == EVENTS_PULLPOINT) || (service_ctx.events_enable == EVENTS_BOTH)) {
         strcpy(epullpoint, "true");
@@ -122,7 +127,7 @@ int device_get_services()
         if ((service_ctx.ptz_node.enable == 0) && (service_ctx.adv_enable_media2 == 0)) {
             long size = cat(NULL,
                             "device_service_files/GetServices_with_capabilities_no_ptz_no_media2.xml",
-                            20,
+                            22,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
                             "%MEDIA_SERVICE_ADDRESS%",
@@ -142,13 +147,15 @@ int device_get_services()
                             "%RELAY_OUTPUTS%",
                             relay_outputs,
                             "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetServices_with_capabilities_no_ptz_no_media2.xml",
-                       20,
+                       22,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -168,121 +175,13 @@ int device_get_services()
                        "%RELAY_OUTPUTS%",
                        relay_outputs,
                        "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
 
         } else if ((service_ctx.ptz_node.enable == 0) && (service_ctx.adv_enable_media2 == 1)) {
             long size = cat(NULL,
                             "device_service_files/GetServices_with_capabilities_no_ptz_media2.xml",
-                            22,
-                            "%DEVICE_SERVICE_ADDRESS%",
-                            device_service_address,
-                            "%MEDIA_SERVICE_ADDRESS%",
-                            media_service_address,
-                            "%MEDIA2_SERVICE_ADDRESS%",
-                            media2_service_address,
-                            "%EVENTS_SERVICE_ADDRESS%",
-                            events_service_address,
-                            "%EVENTS_BASESUBSCRIPTION%",
-                            ebasesubscription,
-                            "%EVENTS_PULLPOINT%",
-                            epullpoint,
-                            "%DEVICEIO_SERVICE_ADDRESS%",
-                            deviceio_service_address,
-                            "%AUDIO_SOURCES%",
-                            audio_sources,
-                            "%AUDIO_OUTPUTS%",
-                            audio_outputs,
-                            "%RELAY_OUTPUTS%",
-                            relay_outputs,
-                            "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
-
-            output_http_headers(size);
-
-            return cat("stdout",
-                       "device_service_files/GetServices_with_capabilities_no_ptz_media2.xml",
-                       22,
-                       "%DEVICE_SERVICE_ADDRESS%",
-                       device_service_address,
-                       "%MEDIA_SERVICE_ADDRESS%",
-                       media_service_address,
-                       "%MEDIA2_SERVICE_ADDRESS%",
-                       media2_service_address,
-                       "%EVENTS_SERVICE_ADDRESS%",
-                       events_service_address,
-                       "%EVENTS_BASESUBSCRIPTION%",
-                       ebasesubscription,
-                       "%EVENTS_PULLPOINT%",
-                       epullpoint,
-                       "%DEVICEIO_SERVICE_ADDRESS%",
-                       deviceio_service_address,
-                       "%AUDIO_SOURCES%",
-                       audio_sources,
-                       "%AUDIO_OUTPUTS%",
-                       audio_outputs,
-                       "%RELAY_OUTPUTS%",
-                       relay_outputs,
-                       "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
-
-        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 0)) {
-            long size = cat(NULL,
-                            "device_service_files/GetServices_with_capabilities_ptz_no_media2.xml",
-                            22,
-                            "%DEVICE_SERVICE_ADDRESS%",
-                            device_service_address,
-                            "%MEDIA_SERVICE_ADDRESS%",
-                            media_service_address,
-                            "%PTZ_SERVICE_ADDRESS%",
-                            ptz_service_address,
-                            "%EVENTS_SERVICE_ADDRESS%",
-                            events_service_address,
-                            "%EVENTS_BASESUBSCRIPTION%",
-                            ebasesubscription,
-                            "%EVENTS_PULLPOINT%",
-                            epullpoint,
-                            "%DEVICEIO_SERVICE_ADDRESS%",
-                            deviceio_service_address,
-                            "%AUDIO_SOURCES%",
-                            audio_sources,
-                            "%AUDIO_OUTPUTS%",
-                            audio_outputs,
-                            "%RELAY_OUTPUTS%",
-                            relay_outputs,
-                            "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
-
-            output_http_headers(size);
-
-            return cat("stdout",
-                       "device_service_files/GetServices_with_capabilities_ptz_no_media2.xml",
-                       22,
-                       "%DEVICE_SERVICE_ADDRESS%",
-                       device_service_address,
-                       "%MEDIA_SERVICE_ADDRESS%",
-                       media_service_address,
-                       "%PTZ_SERVICE_ADDRESS%",
-                       ptz_service_address,
-                       "%EVENTS_SERVICE_ADDRESS%",
-                       events_service_address,
-                       "%EVENTS_BASESUBSCRIPTION%",
-                       ebasesubscription,
-                       "%EVENTS_PULLPOINT%",
-                       epullpoint,
-                       "%DEVICEIO_SERVICE_ADDRESS%",
-                       deviceio_service_address,
-                       "%AUDIO_SOURCES%",
-                       audio_sources,
-                       "%AUDIO_OUTPUTS%",
-                       audio_outputs,
-                       "%RELAY_OUTPUTS%",
-                       relay_outputs,
-                       "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
-
-        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 1)) {
-            long size = cat(NULL,
-                            "device_service_files/GetServices_with_capabilities_ptz_media2.xml",
                             24,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
@@ -290,6 +189,63 @@ int device_get_services()
                             media_service_address,
                             "%MEDIA2_SERVICE_ADDRESS%",
                             media2_service_address,
+                            "%EVENTS_SERVICE_ADDRESS%",
+                            events_service_address,
+                            "%EVENTS_BASESUBSCRIPTION%",
+                            ebasesubscription,
+                            "%EVENTS_PULLPOINT%",
+                            epullpoint,
+                            "%DEVICEIO_SERVICE_ADDRESS%",
+                            deviceio_service_address,
+                            "%AUDIO_SOURCES%",
+                            audio_sources,
+                            "%AUDIO_OUTPUTS%",
+                            audio_outputs,
+                            "%RELAY_OUTPUTS%",
+                            relay_outputs,
+                            "%IMAGING_SERVICE_BLOCK%",
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
+
+            output_http_headers(size);
+
+            return cat("stdout",
+                       "device_service_files/GetServices_with_capabilities_no_ptz_media2.xml",
+                       24,
+                       "%DEVICE_SERVICE_ADDRESS%",
+                       device_service_address,
+                       "%MEDIA_SERVICE_ADDRESS%",
+                       media_service_address,
+                       "%MEDIA2_SERVICE_ADDRESS%",
+                       media2_service_address,
+                       "%EVENTS_SERVICE_ADDRESS%",
+                       events_service_address,
+                       "%EVENTS_BASESUBSCRIPTION%",
+                       ebasesubscription,
+                       "%EVENTS_PULLPOINT%",
+                       epullpoint,
+                       "%DEVICEIO_SERVICE_ADDRESS%",
+                       deviceio_service_address,
+                       "%AUDIO_SOURCES%",
+                       audio_sources,
+                       "%AUDIO_OUTPUTS%",
+                       audio_outputs,
+                       "%RELAY_OUTPUTS%",
+                       relay_outputs,
+                       "%IMAGING_SERVICE_BLOCK%",
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
+
+        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 0)) {
+            long size = cat(NULL,
+                            "device_service_files/GetServices_with_capabilities_ptz_no_media2.xml",
+                            24,
+                            "%DEVICE_SERVICE_ADDRESS%",
+                            device_service_address,
+                            "%MEDIA_SERVICE_ADDRESS%",
+                            media_service_address,
                             "%PTZ_SERVICE_ADDRESS%",
                             ptz_service_address,
                             "%EVENTS_SERVICE_ADDRESS%",
@@ -307,13 +263,76 @@ int device_get_services()
                             "%RELAY_OUTPUTS%",
                             relay_outputs,
                             "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
+
+            output_http_headers(size);
+
+            return cat("stdout",
+                       "device_service_files/GetServices_with_capabilities_ptz_no_media2.xml",
+                       24,
+                       "%DEVICE_SERVICE_ADDRESS%",
+                       device_service_address,
+                       "%MEDIA_SERVICE_ADDRESS%",
+                       media_service_address,
+                       "%PTZ_SERVICE_ADDRESS%",
+                       ptz_service_address,
+                       "%EVENTS_SERVICE_ADDRESS%",
+                       events_service_address,
+                       "%EVENTS_BASESUBSCRIPTION%",
+                       ebasesubscription,
+                       "%EVENTS_PULLPOINT%",
+                       epullpoint,
+                       "%DEVICEIO_SERVICE_ADDRESS%",
+                       deviceio_service_address,
+                       "%AUDIO_SOURCES%",
+                       audio_sources,
+                       "%AUDIO_OUTPUTS%",
+                       audio_outputs,
+                       "%RELAY_OUTPUTS%",
+                       relay_outputs,
+                       "%IMAGING_SERVICE_BLOCK%",
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
+
+        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 1)) {
+            long size = cat(NULL,
+                            "device_service_files/GetServices_with_capabilities_ptz_media2.xml",
+                            26,
+                            "%DEVICE_SERVICE_ADDRESS%",
+                            device_service_address,
+                            "%MEDIA_SERVICE_ADDRESS%",
+                            media_service_address,
+                            "%MEDIA2_SERVICE_ADDRESS%",
+                            media2_service_address,
+                            "%PTZ_SERVICE_ADDRESS%",
+                            ptz_service_address,
+                            "%EVENTS_SERVICE_ADDRESS%",
+                            events_service_address,
+                            "%EVENTS_BASESUBSCRIPTION%",
+                            ebasesubscription,
+                            "%EVENTS_PULLPOINT%",
+                            epullpoint,
+                            "%DEVICEIO_SERVICE_ADDRESS%",
+                            deviceio_service_address,
+                            "%AUDIO_SOURCES%",
+                            audio_sources,
+                            "%AUDIO_OUTPUTS%",
+                            audio_outputs,
+                            "%RELAY_OUTPUTS%",
+                            relay_outputs,
+                            "%IMAGING_SERVICE_BLOCK%",
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetServices_with_capabilities_ptz_media2.xml",
-                       24,
+                       26,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -337,13 +356,15 @@ int device_get_services()
                        "%RELAY_OUTPUTS%",
                        relay_outputs,
                        "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
         }
     } else {
         if ((service_ctx.ptz_node.enable == 0) && (service_ctx.adv_enable_media2 == 0)) {
             long size = cat(NULL,
                             "device_service_files/GetServices_no_ptz_no_media2.xml",
-                            10,
+                            12,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
                             "%MEDIA_SERVICE_ADDRESS%",
@@ -353,13 +374,15 @@ int device_get_services()
                             "%DEVICEIO_SERVICE_ADDRESS%",
                             deviceio_service_address,
                             "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetServices_no_ptz_no_media2.xml",
-                       10,
+                       12,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -369,81 +392,13 @@ int device_get_services()
                        "%DEVICEIO_SERVICE_ADDRESS%",
                        deviceio_service_address,
                        "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
 
         } else if ((service_ctx.ptz_node.enable == 0) && (service_ctx.adv_enable_media2 == 1)) {
             long size = cat(NULL,
                             "device_service_files/GetServices_no_ptz_media2.xml",
-                            12,
-                            "%DEVICE_SERVICE_ADDRESS%",
-                            device_service_address,
-                            "%MEDIA_SERVICE_ADDRESS%",
-                            media_service_address,
-                            "%MEDIA2_SERVICE_ADDRESS%",
-                            media2_service_address,
-                            "%EVENTS_SERVICE_ADDRESS%",
-                            events_service_address,
-                            "%DEVICEIO_SERVICE_ADDRESS%",
-                            deviceio_service_address,
-                            "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
-
-            output_http_headers(size);
-
-            return cat("stdout",
-                       "device_service_files/GetServices_no_ptz_media2.xml",
-                       12,
-                       "%DEVICE_SERVICE_ADDRESS%",
-                       device_service_address,
-                       "%MEDIA_SERVICE_ADDRESS%",
-                       media_service_address,
-                       "%MEDIA2_SERVICE_ADDRESS%",
-                       media2_service_address,
-                       "%EVENTS_SERVICE_ADDRESS%",
-                       events_service_address,
-                       "%DEVICEIO_SERVICE_ADDRESS%",
-                       deviceio_service_address,
-                       "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
-
-        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 0)) {
-            long size = cat(NULL,
-                            "device_service_files/GetServices_ptz_no_media2.xml",
-                            12,
-                            "%DEVICE_SERVICE_ADDRESS%",
-                            device_service_address,
-                            "%MEDIA_SERVICE_ADDRESS%",
-                            media_service_address,
-                            "%PTZ_SERVICE_ADDRESS%",
-                            ptz_service_address,
-                            "%EVENTS_SERVICE_ADDRESS%",
-                            events_service_address,
-                            "%DEVICEIO_SERVICE_ADDRESS%",
-                            deviceio_service_address,
-                            "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
-
-            output_http_headers(size);
-
-            return cat("stdout",
-                       "device_service_files/GetServices_ptz_no_media2.xml",
-                       12,
-                       "%DEVICE_SERVICE_ADDRESS%",
-                       device_service_address,
-                       "%MEDIA_SERVICE_ADDRESS%",
-                       media_service_address,
-                       "%PTZ_SERVICE_ADDRESS%",
-                       ptz_service_address,
-                       "%EVENTS_SERVICE_ADDRESS%",
-                       events_service_address,
-                       "%DEVICEIO_SERVICE_ADDRESS%",
-                       deviceio_service_address,
-                       "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
-
-        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 1)) {
-            long size = cat(NULL,
-                            "device_service_files/GetServices_ptz_media2.xml",
                             14,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
@@ -451,6 +406,43 @@ int device_get_services()
                             media_service_address,
                             "%MEDIA2_SERVICE_ADDRESS%",
                             media2_service_address,
+                            "%EVENTS_SERVICE_ADDRESS%",
+                            events_service_address,
+                            "%DEVICEIO_SERVICE_ADDRESS%",
+                            deviceio_service_address,
+                            "%IMAGING_SERVICE_BLOCK%",
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
+
+            output_http_headers(size);
+
+            return cat("stdout",
+                       "device_service_files/GetServices_no_ptz_media2.xml",
+                       14,
+                       "%DEVICE_SERVICE_ADDRESS%",
+                       device_service_address,
+                       "%MEDIA_SERVICE_ADDRESS%",
+                       media_service_address,
+                       "%MEDIA2_SERVICE_ADDRESS%",
+                       media2_service_address,
+                       "%EVENTS_SERVICE_ADDRESS%",
+                       events_service_address,
+                       "%DEVICEIO_SERVICE_ADDRESS%",
+                       deviceio_service_address,
+                       "%IMAGING_SERVICE_BLOCK%",
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
+
+        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 0)) {
+            long size = cat(NULL,
+                            "device_service_files/GetServices_ptz_no_media2.xml",
+                            14,
+                            "%DEVICE_SERVICE_ADDRESS%",
+                            device_service_address,
+                            "%MEDIA_SERVICE_ADDRESS%",
+                            media_service_address,
                             "%PTZ_SERVICE_ADDRESS%",
                             ptz_service_address,
                             "%EVENTS_SERVICE_ADDRESS%",
@@ -458,13 +450,56 @@ int device_get_services()
                             "%DEVICEIO_SERVICE_ADDRESS%",
                             deviceio_service_address,
                             "%IMAGING_SERVICE_BLOCK%",
-                            imaging_service_block);
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
+
+            output_http_headers(size);
+
+            return cat("stdout",
+                       "device_service_files/GetServices_ptz_no_media2.xml",
+                       14,
+                       "%DEVICE_SERVICE_ADDRESS%",
+                       device_service_address,
+                       "%MEDIA_SERVICE_ADDRESS%",
+                       media_service_address,
+                       "%PTZ_SERVICE_ADDRESS%",
+                       ptz_service_address,
+                       "%EVENTS_SERVICE_ADDRESS%",
+                       events_service_address,
+                       "%DEVICEIO_SERVICE_ADDRESS%",
+                       deviceio_service_address,
+                       "%IMAGING_SERVICE_BLOCK%",
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
+
+        } else if ((service_ctx.ptz_node.enable == 1) && (service_ctx.adv_enable_media2 == 1)) {
+            long size = cat(NULL,
+                            "device_service_files/GetServices_ptz_media2.xml",
+                            16,
+                            "%DEVICE_SERVICE_ADDRESS%",
+                            device_service_address,
+                            "%MEDIA_SERVICE_ADDRESS%",
+                            media_service_address,
+                            "%MEDIA2_SERVICE_ADDRESS%",
+                            media2_service_address,
+                            "%PTZ_SERVICE_ADDRESS%",
+                            ptz_service_address,
+                            "%EVENTS_SERVICE_ADDRESS%",
+                            events_service_address,
+                            "%DEVICEIO_SERVICE_ADDRESS%",
+                            deviceio_service_address,
+                            "%IMAGING_SERVICE_BLOCK%",
+                            imaging_service_block,
+                            "%SEARCH_SERVICE_BLOCK%",
+                            search_block);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetServices_ptz_media2.xml",
-                       14,
+                       16,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -478,7 +513,9 @@ int device_get_services()
                        "%DEVICEIO_SERVICE_ADDRESS%",
                        deviceio_service_address,
                        "%IMAGING_SERVICE_BLOCK%",
-                       imaging_service_block);
+                       imaging_service_block,
+                       "%SEARCH_SERVICE_BLOCK%",
+                       search_block);
         }
     }
 }
@@ -927,6 +964,7 @@ int device_get_capabilities()
     char deviceio_service_address[MAX_LEN];
     char imaging_service_address[MAX_LEN];
     char imaging_capabilities_block[256];
+    char search_capabilities[256];
     char port[8];
     int icategory;
     const char *category;
@@ -971,6 +1009,8 @@ int device_get_capabilities()
     sprintf(events_service_address, "http://%s%s/onvif/events_service", address, port);
     sprintf(deviceio_service_address, "http://%s%s/onvif/deviceio_service", address, port);
     sprintf(imaging_service_address, "http://%s%s/onvif/imaging_service", address, port);
+
+    search_capabilities_block(search_capabilities, sizeof(search_capabilities), address, port);
 
     if (service_ctx.imaging_num > 0) {
         snprintf(imaging_capabilities_block,
@@ -1077,7 +1117,7 @@ int device_get_capabilities()
         if (service_ctx.ptz_node.enable == 0) {
             long size = cat(NULL,
                             "device_service_files/GetCapabilities_no_ptz.xml",
-                            20,
+                            22,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
                             "%MEDIA_SERVICE_ADDRESS%",
@@ -1097,13 +1137,15 @@ int device_get_capabilities()
                             "%RELAY_OUTPUTS%",
                             relay_outputs,
                             "%IMAGING_CAPABILITIES%",
-                            imaging_capabilities_block);
+                            imaging_capabilities_block,
+                            "%SEARCH_CAPABILITIES%",
+                            search_capabilities);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetCapabilities_no_ptz.xml",
-                       20,
+                       22,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -1123,11 +1165,13 @@ int device_get_capabilities()
                        "%RELAY_OUTPUTS%",
                        relay_outputs,
                        "%IMAGING_CAPABILITIES%",
-                       imaging_capabilities_block);
+                       imaging_capabilities_block,
+                       "%SEARCH_CAPABILITIES%",
+                       search_capabilities);
         } else {
             long size = cat(NULL,
                             "device_service_files/GetCapabilities_ptz.xml",
-                            22,
+                            24,
                             "%DEVICE_SERVICE_ADDRESS%",
                             device_service_address,
                             "%MEDIA_SERVICE_ADDRESS%",
@@ -1149,13 +1193,15 @@ int device_get_capabilities()
                             "%RELAY_OUTPUTS%",
                             relay_outputs,
                             "%IMAGING_CAPABILITIES%",
-                            imaging_capabilities_block);
+                            imaging_capabilities_block,
+                            "%SEARCH_CAPABILITIES%",
+                            search_capabilities);
 
             output_http_headers(size);
 
             return cat("stdout",
                        "device_service_files/GetCapabilities_ptz.xml",
-                       22,
+                       24,
                        "%DEVICE_SERVICE_ADDRESS%",
                        device_service_address,
                        "%MEDIA_SERVICE_ADDRESS%",
@@ -1177,7 +1223,9 @@ int device_get_capabilities()
                        "%RELAY_OUTPUTS%",
                        relay_outputs,
                        "%IMAGING_CAPABILITIES%",
-                       imaging_capabilities_block);
+                       imaging_capabilities_block,
+                       "%SEARCH_CAPABILITIES%",
+                       search_capabilities);
         }
     }
 }

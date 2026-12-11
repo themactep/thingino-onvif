@@ -846,6 +846,10 @@ int process_json_conf_file(char *file)
     service_ctx.raw_log_on_error_only = 0;
     service_ctx.imaging = NULL;
     service_ctx.imaging_num = 0;
+    service_ctx.search.enable = 0;
+    service_ctx.search.list = NULL;
+    service_ctx.search.gap = 30;
+    service_ctx.search.max_segment = 3600;
     memset(&service_ctx.audio, 0, sizeof(service_ctx.audio));
     service_ctx.audio.backchannel.output_level = 1;
     service_ctx.audio.backchannel.output_level_min = 1;
@@ -1194,6 +1198,29 @@ int process_json_conf_file(char *file)
     log_debug("audio.output_enabled: %d", service_ctx.audio.output_enabled);
     log_debug("audio.backchannel token: %s", service_ctx.audio.backchannel.token);
     log_debug("audio.backchannel uri: %s", service_ctx.audio.backchannel.uri);
+
+    // Recording Search: on when enabled and a listing command is set
+    value = get_object_item(json_file, "search");
+    if (value) {
+        JsonValue *en = get_object_item(value, "enable");
+        if (en && en->type == JSON_BOOL)
+            service_ctx.search.enable = en->value.boolean ? 1 : 0;
+        else
+            get_int_from_json(&(service_ctx.search.enable), value, "enable");
+        get_string_from_json(&(service_ctx.search.list), value, "list");
+        get_int_from_json(&(service_ctx.search.gap), value, "gap_seconds");
+        get_int_from_json(&(service_ctx.search.max_segment), value, "max_segment_seconds");
+        if (service_ctx.search.list == NULL || service_ctx.search.list[0] == '\0')
+            service_ctx.search.enable = 0;
+        if (service_ctx.search.gap < 1)
+            service_ctx.search.gap = 30;
+        if (service_ctx.search.max_segment < 1)
+            service_ctx.search.max_segment = 3600;
+        log_debug("search: enable=%d list=%s gap=%d",
+                  service_ctx.search.enable,
+                  service_ctx.search.list ? service_ctx.search.list : "",
+                  service_ctx.search.gap);
+    }
 
     // Load PTZ configuration from main configuration file. The step range
     // comes from the system (thingino.json motors.steps_pan/tilt, the same
