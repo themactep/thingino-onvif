@@ -885,10 +885,10 @@ char *rtrim(char *s)
 {
     int iret = strlen(s);
     char *back = s + iret;
-    back--;
-    while (isspace(*back)) {
-        *back = '\0';
+
+    while ((back > s) && isspace((unsigned char) back[-1])) {
         back--;
+        *back = '\0';
     }
     return s;
 }
