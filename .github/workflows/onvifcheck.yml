@@ -1,11 +1,11 @@
 name: onvifcheck
 
-# Builds the servers for the host and runs onvifcheck (vendored in tools/onvifcheck;
-# https://github.com/thingino/onvifcheck) against them in a private network namespace, on the
-# change and on its base, then compares the two runs test by test. The job fails only when a test
-# is worse than on the base, so the tests master itself still fails do not hold a pull request
-# back. The comparison is the job summary; both runs are an artifact. build.yml builds and runs
-# the repository's tests; this job checks the servers' answers.
+# Builds the servers for the host and runs onvifcheck (https://github.com/thingino/onvifcheck)
+# against them in a private network namespace, on the change and on its base, then compares
+# the two runs test by test. The job fails only when a test is worse than on the base, so the
+# tests master itself still fails do not hold a pull request back. The comparison is the job
+# summary; both runs are an artifact. build.yml builds and runs the repository's tests; this job
+# checks the servers' answers.
 
 on:
   pull_request:
@@ -25,8 +25,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # bump with the vendored copy in tools/onvifcheck; it selects the cache
-  ONVIFCHECK_VERSION: v0.2.0
+  # thingino/onvifcheck v0.2.0, pinned by commit
+  ONVIFCHECK_REF: fc407f573d9d4a576d5f3d6f7d6b4fbef2692e72
 
 jobs:
   onvifcheck:
@@ -39,6 +39,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/checkout@v7
+        with:
+          repository: thingino/onvifcheck
+          ref: ${{ env.ONVIFCHECK_REF }}
+          path: onvifcheck
+          persist-credentials: false
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -46,14 +53,14 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: ~/.cache/onvifcheck
-          key: onvifcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.ONVIFCHECK_VERSION }}
+          key: onvifcheck-${{ runner.os }}-${{ runner.arch }}-${{ env.ONVIFCHECK_REF }}
 
       - name: Install onvifcheck
-        run: python -m pip install -r head/tools/onvifcheck/requirements.txt
+        run: python -m pip install -r onvifcheck/requirements.txt
 
       - name: Fetch the ONVIF schemas
         # before the runs, which have no route out of their namespace; cached copies are kept
-        working-directory: head/tools/onvifcheck
+        working-directory: onvifcheck
         run: python -c 'from onvifcheck.schema import fetch_spec; fetch_spec()'
 
       - name: Allow unprivileged user namespaces
@@ -83,8 +90,8 @@ jobs:
 
       - name: Build
         run: |
-          head/tools/onvifcheck/tools/build-thingino-onvif.sh head build-head
-          if [ -d base ] && ! head/tools/onvifcheck/tools/build-thingino-onvif.sh base build-base; then
+          onvifcheck/tools/build-thingino-onvif.sh head build-head
+          if [ -d base ] && ! onvifcheck/tools/build-thingino-onvif.sh base build-base; then
             echo "::warning::the base does not build: no comparison"
             rm -rf build-base
           fi
@@ -95,8 +102,8 @@ jobs:
             # onvifcheck exits 1 when a test fails, which master's runs do: only more is an error
             local rc=0
             ONVIF_USER=ci ONVIF_PASS=$(openssl rand -hex 12) timeout 600 \
-              unshare -rmn python head/tools/onvifcheck/tools/onvif_host.py --tree "$1" --ns --ptz --port 8080 \
-              --run python head/tools/onvifcheck/onvifcheck.py 192.0.2.1 --port 8080 --no-cam \
+              unshare -rmn python onvifcheck/tools/onvif_host.py --tree "$1" --ns --ptz --port 8080 \
+              --run python onvifcheck/onvifcheck.py 192.0.2.1 --port 8080 --no-cam \
               --mac 00:00:5e:00:53:01 --allow-move --allow-config --allow-preset-write -o "$2" \
               >"$2.log" 2>&1 || rc=$?
             grep -E "^PASS [0-9]+" "$2.log" | tail -1 || true
@@ -120,7 +127,7 @@ jobs:
       - name: Compare with the base
         run: |
           if [ -d results-base ]; then
-            python head/tools/onvifcheck/tools/compare-runs.py results-base/results.json results-head/results.json \
+            python onvifcheck/tools/compare-runs.py results-base/results.json results-head/results.json \
               --md "$GITHUB_STEP_SUMMARY"
           else
             echo "No base to compare with; this run's totals:" >>"$GITHUB_STEP_SUMMARY"

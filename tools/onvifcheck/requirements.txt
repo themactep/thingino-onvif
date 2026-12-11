@@ -1,6 +1,0 @@
-# onvif-zeep-async pinned to what Frigate 0.17.2 ships (docker/main/requirements-wheels.txt:
-# "onvif-zeep-async == 4.0.*"), so the zeep view matches Frigate's parse. It brings zeep,
-# httpx and lxml. Pillow serves X-IMG-EFFECT's snapshot luminance check (skipped without it);
-# pinned too, so an install is the same set each time.
-onvif-zeep-async==4.0.4
-pillow==13.0.0

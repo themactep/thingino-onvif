@@ -126,8 +126,6 @@ temp/
 core
 core.*
 vgcore.*
-# onvifcheck's core module, not a core dump
-!tools/onvifcheck/onvifcheck/core.py
 
 # =============================================================================
 # IDE and Editor Files
