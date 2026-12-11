@@ -61,6 +61,7 @@ typedef struct {
 typedef struct {
     subscription_shm_t subscriptions[MAX_SUBSCRIPTIONS];
     event_shm_t events[MAX_EVENTS];
+    int last_id; // The last subscription id handed out (next_subscription_id())
 } shm_t;
 
 typedef struct {
@@ -122,5 +123,6 @@ int construct_uri_with_credentials(
 topic_expressions_t *parseTopicExpression(const char *input);
 void free_topic_expression(topic_expressions_t *p);
 int is_topic_in_expression(const char *topic_expression, char *topic);
+int next_subscription_id(shm_t *shm);
 
 #endif //UTILS_H

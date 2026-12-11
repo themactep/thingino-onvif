@@ -1685,3 +1685,32 @@ int construct_uri_with_credentials(
 {
     return construct_uri_with_token(output_buffer, buffer_size, uri_template, address);
 }
+
+/**
+ * The id of a new subscription: the one after the last id handed out,
+ * from 1 to 65535 and round again, skipping an id still in use. An id
+ * is not handed out again at once when its subscription ends, so a late
+ * request to the address of an ended subscription (sub=<id>) does not
+ * reach the next one. The caller holds the semaphore.
+ * @param shm The shared memory
+ * @return The id
+ */
+int next_subscription_id(shm_t *shm)
+{
+    int id = shm->last_id;
+    int in_use, i;
+
+    do {
+        id = ((id < 1) || (id >= 65535)) ? 1 : id + 1;
+        in_use = 0;
+        for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
+            if ((shm->subscriptions[i].used != SUB_UNUSED) && (shm->subscriptions[i].id == id)) {
+                in_use = 1;
+                break;
+            }
+        }
+    } while (in_use);
+    shm->last_id = id;
+
+    return id;
+}
