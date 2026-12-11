@@ -51,6 +51,8 @@ rec_t rec_list[MAX_RECS];
 int rec_count;
 time_t rec_now;
 rec_state_t rec_state;
+rec_stream_t rec_streams[MAX_STREAMS];
+int rec_nstreams;
 static int loaded, no_listing;
 
 /* ---------- small helpers ---------- */
@@ -465,6 +467,57 @@ const char *rec_profile_of_ring(const char *ring)
     return service_ctx.profiles[i].name;
 }
 
+/* The ring a media profile is the stream of: the reverse of rec_profile_of_ring */
+const char *rec_ring_of_profile(const char *profile)
+{
+    for (int i = 0; i < 2; i++) {
+        const char *p = rec_profile_of_ring(ring_names[i]);
+        if (p && profile && strcmp(p, profile) == 0)
+            return ring_names[i];
+    }
+    return NULL;
+}
+
+int rec_ring_recorded(const char *ring)
+{
+    for (int i = 0; i < rec_nstreams; i++)
+        if (strcmp(rec_streams[i].ring, ring) == 0)
+            return 1;
+    return 0;
+}
+
+/* The tag rmr gives a stream that is not the first and has none: its ring's
+ * name up to the first "_" (main, sub) */
+void rec_default_tag(const char *ring, char *tag, size_t size)
+{
+    snprintf(tag, size, "%.*s", (int) strcspn(ring, "_"), ring);
+}
+
+/* [recording] streams as rmr reads it, the recorded streams in their order,
+ * without the one tagged DROP_TAG and with ADD_RING:ADD_TAG at the end; 0,
+ * or -1 when it does not fit */
+int rec_streams_spec(char *buf, size_t size, const char *add_ring, const char *add_tag, const char *drop_tag)
+{
+    size_t n = 0;
+    int w;
+
+    buf[0] = '\0';
+    for (int i = 0; i < rec_nstreams; i++) {
+        if (drop_tag && strcmp(rec_streams[i].tag, drop_tag) == 0)
+            continue;
+        w = snprintf(buf + n, size - n, "%s%s%s%s", n ? "," : "", rec_streams[i].ring, rec_streams[i].tag[0] ? ":" : "", rec_streams[i].tag);
+        if (w < 0 || (size_t) w >= size - n)
+            return -1;
+        n += (size_t) w;
+    }
+    if (add_ring) {
+        w = snprintf(buf + n, size - n, "%s%s:%s", n ? "," : "", add_ring, add_tag);
+        if (w < 0 || (size_t) w >= size - n)
+            return -1;
+    }
+    return 0;
+}
+
 static int is_true(const char *v)
 {
     return strcmp(v, "true") == 0 || strcmp(v, "1") == 0 || strcmp(v, "yes") == 0 || strcmp(v, "on") == 0;
@@ -539,18 +592,36 @@ static void configure_streams(const char *streams, int legacy)
         tags[0][0] = '\0';
         n = 1;
     }
+    rec_nstreams = 0;
     for (int i = 0; i < n; i++) {
+        snprintf(rec_streams[rec_nstreams].ring, TAG_LEN, "%s", rings[i]);
+        snprintf(rec_streams[rec_nstreams].tag, TAG_LEN, "%s", tags[i]);
+        rec_nstreams++;
         int ri = rec_by_tag(tags[i]);
         if (ri < 0)
             continue;
         rec_list[ri].configured = 1;
         snprintf(rec_list[ri].ring, TAG_LEN, "%s", rings[i]);
     }
+    /* A media profile's stream not recorded: an empty recording, tagged as
+     * rmr tags an untagged stream, on which a job can be created */
+    for (int p = 0; p < 2; p++) {
+        const char *ring = ring_names[p];
+        char want[TAG_LEN];
+
+        if (!rec_profile_of_ring(ring) || rec_ring_recorded(ring))
+            continue;
+        rec_default_tag(ring, want, sizeof(want));
+        if (tag_taken(tags, n, want))
+            continue;
+        int ri = rec_by_tag(want);
+        if (ri < 0 || rec_list[ri].configured)
+            continue;
+        rec_list[ri].offered = 1;
+        snprintf(rec_list[ri].ring, TAG_LEN, "%s", ring);
+    }
 }
 
-/* The recorder's state: recording.state prints key=value lines (enabled,
- * mode, audio, stream, streams from its configuration; running, armed,
- * writing from the running recorder) */
 /* The recorder's configuration and state, from recording.state while
  * recording is on. A command that prints no key=value line, or fails, gives
  * no state and no configured stream: the recordings are then the files' */

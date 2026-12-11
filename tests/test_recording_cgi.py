@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,111 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_search_cgi import PASS, SERVER, USER, fmp4, ts, wsse  # noqa: F401  (the same login and fMP4 header)
+
+NOTIFY = Path(os.environ.get("ONVIF_NOTIFY_SERVER", Path(__file__).resolve().parents[1] / "onvif_notify_server"))
+
+
+def namespace_available() -> bool:
+    if not shutil.which("unshare"):
+        return False
+    r = subprocess.run(["unshare", "-rmn", "sh", "-c", "mount -t tmpfs none /run && mount -t tmpfs none /var"], capture_output=True)
+    return r.returncode == 0
+
+
+# Run inside a user and mount namespace (tmpfs over /run, /var, /dev/shm):
+# the job list written with -r, the notify server started on it, a pull point
+# on tns1:RecordingConfig/JobState, a job created and deleted; prints the
+# JobState messages of each pull as JSON.
+JOB_EVENTS_DRIVER = r"""
+import json, os, re, subprocess, sys, time
+from pathlib import Path
+tests, root, server, notify, work = map(Path, sys.argv[1:6])
+sys.path.insert(0, str(tests))
+from test_search_cgi import USER, PASS, wsse
+conf = json.loads((root / "res" / "onvif.json").read_text())
+conf.setdefault("server", {}).update({"username": USER, "password": PASS, "log_level": "FATAL"})
+state, control = work / "state", work / "control.sh"
+state.write_text("enabled=false\nstreams=main,sub:s1\nrunning=0\n")
+control.write_text("#!/bin/sh\n[ \"$1\" = streams ] && sed -i \"s/^streams=.*/streams=$2/\" " + str(state) + "\n")
+control.chmod(0o755)
+conf["recording"] = {"enable": True, "state": "cat " + str(state), "control": str(control)}
+cf = work / "onvif.json"
+cf.write_text(json.dumps(conf))
+Path("/var/www/onvif").mkdir(parents=True)
+os.symlink(root / "res" / "notify_files", "/var/www/onvif/notify_files")
+subprocess.run([str(server), "-c", str(cf), "-r"], cwd=root / "res", check=True)
+job_list = Path("/run/motion/recording_jobs").read_text().split()
+n = subprocess.Popen([str(notify), "-c", str(cf), "-p", str(work / "notify.pid")])
+for _ in range(100):
+    if (work / "notify.pid").exists() and (work / "notify.pid").read_text().strip():
+        break
+    time.sleep(0.1)
+time.sleep(1)
+
+def call(service, op, inner, ns, sub=None):
+    body = ('<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+            'xmlns:tt="http://www.onvif.org/ver10/schema" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2">'
+            f'<s:Header>{wsse()}</s:Header><s:Body><{op} xmlns="{ns}">{inner}</{op}></s:Body></s:Envelope>').encode()
+    uri = f"/onvif/{service}" + (f"?sub={sub}" if sub else "")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "REQUEST_METHOD": "POST", "TZ": "UTC",
+           "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/soap+xml",
+           "SCRIPT_NAME": f"/onvif/{service}", "REQUEST_URI": uri, "QUERY_STRING": f"sub={sub}" if sub else ""}
+    for k in ("ASAN_OPTIONS", "UBSAN_OPTIONS"):
+        if k in os.environ:
+            env[k] = os.environ[k]
+    r = subprocess.run([str(server), "-c", str(cf), service], input=body, env=env, cwd=root / "res", capture_output=True, timeout=20)
+    sys.stderr.write(r.stderr.decode(errors="replace"))
+    return r.stdout.decode(errors="replace")
+
+EV, REC = "http://www.onvif.org/ver10/events/wsdl", "http://www.onvif.org/ver10/recording/wsdl"
+def subscribe():
+    out = call("events_service", "CreatePullPointSubscription",
+               '<Filter><wsnt:TopicExpression Dialect="http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet" '
+               'xmlns:tns1="http://www.onvif.org/ver10/topics">tns1:RecordingConfig/JobState</wsnt:TopicExpression></Filter>', EV)
+    return re.search(r"\?sub=(\d+)", out).group(1)
+
+sub = subscribe()
+
+def pull():
+    time.sleep(0.5)
+    t0 = time.monotonic()
+    body = call("events_service", "PullMessages", "<Timeout>PT1S</Timeout><MessageLimit>10</MessageLimit>", EV, sub)
+    took.append(time.monotonic() - t0)
+    return re.findall(r'PropertyOperation="(\w+)".*?Name="RecordingJobToken" Value="([^"]+)".*?Name="State" Value="([^"]+)"', body)
+
+JOB = ("<JobConfiguration><tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:Mode>Idle</tt:Mode><tt:Priority>1</tt:Priority>"
+       '<tt:Source><tt:SourceToken Type="http://www.onvif.org/ver10/schema/Profile"><tt:Token>Profile_1</tt:Token></tt:SourceToken>'
+       "</tt:Source></JobConfiguration>")
+took = []
+steps = {"list": job_list, "start": sorted(pull())}
+# nothing pending (the jobs that may be created have no value yet): the pull
+# waits for its timeout
+steps["idle"] = [pull(), took[-1] >= 0.8]
+# the sub stream recorded under its own tag: deleted, it is offered again as
+# Recording_sub, whose job the notify server has from -r's list
+call("recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob_s1</JobToken>", REC)
+steps["deleted_s1"] = pull()
+call("recording_service", "CreateRecordingJob", JOB, REC)
+steps["created"] = pull()
+call("recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob_sub</JobToken>", REC)
+steps["deleted"] = pull()
+# a reading call does not bring a deleted job's file back
+call("recording_service", "GetRecordingJobs", "", REC)
+steps["files"] = sorted(p.name for p in Path("/run/motion").glob("recording_job_*"))
+# a Deleted not pulled stays with its subscription: a new one in the freed
+# slot gets the jobs as they are
+call("recording_service", "CreateRecordingJob", JOB, REC)
+time.sleep(0.5)
+call("recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob_sub</JobToken>", REC)
+time.sleep(0.5)
+call("events_service", "Unsubscribe", "", "http://docs.oasis-open.org/wsn/b-2", sub)
+sub2 = subscribe()
+steps["slot"] = [sub2 == sub]
+sub = sub2
+steps["reused"] = pull()
+n.terminate(); n.wait()
+print(json.dumps(steps))
+"""
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = {
@@ -185,8 +291,177 @@ class RecordingCgiTest(unittest.TestCase):
         _, body = self.call(conf, "recording_service", "GetTrackConfiguration",
                             "<RecordingToken>Recording</RecordingToken><TrackToken>AUDIO001</TrackToken>")
         self.assertIn("<tt:TrackType>Audio</tt:TrackType>", body)
+        # a recorded stream: its own profile, no spare job
         _, body = self.call(conf, "recording_service", "GetRecordingOptions", "<RecordingToken>Recording</RecordingToken>")
-        self.assertIn('<trc:Job Spare="0" CompatibleSources="Profile_0 Profile_1"/>', body)
+        self.assertIn('<trc:Job Spare="0" CompatibleSources="Profile_0"/>', body)
+
+    # ---------------------------------------------------------------- creating and deleting jobs
+    def recorder(self, streams, enabled=False):
+        """A stand-in recorder: recording.state reads a state file, and
+        recording.control logs its arguments and changes the file as the
+        firmware's control changes the recorder"""
+        tmp = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        statefile, log = tmp / "state", tmp / "control.log"
+        statefile.write_text(f"enabled={'true' if enabled else 'false'}\nstreams={streams}\n"
+                             f"running={1 if enabled else 0}\n{'armed=true' if enabled else ''}\n")
+        control = tmp / "control.sh"
+        control.write_text(f"""#!/bin/sh
+echo "$*" >>{log}
+case "$1" in
+streams) sed -i "s/^streams=.*/streams=$2/" {statefile} ;;
+mode)
+	case "$2" in
+	Active) sed -i -e 's/^enabled=.*/enabled=true/' -e 's/^running=.*/running=1/' {statefile}; echo armed=true >>{statefile} ;;
+	Idle) sed -i -e 's/^enabled=.*/enabled=false/' -e 's/^running=.*/running=0/' -e '/^armed=/d' {statefile} ;;
+	*) exit 2 ;;
+	esac ;;
+*) exit 2 ;;
+esac
+""")
+        control.chmod(0o755)
+        conf = self.conf("x=1", control=str(control))
+        c = json.loads(conf.read_text())
+        c["recording"]["state"] = f"cat {statefile}"
+        conf.write_text(json.dumps(c))
+        return conf, log
+
+    def jobs(self, conf):
+        _, body = self.call(conf, "recording_service", "GetRecordingJobs")
+        return re.findall(r"<tt:JobToken>([^<]+)</tt:JobToken>.*?<tt:Mode>(\w+)<.*?<tt:Token>([^<]+)<", body)
+
+    def test_an_empty_recording_for_each_profile_not_recorded(self):
+        conf, _ = self.recorder("main")
+        _, body = self.call(conf, "recording_service", "GetRecordings")
+        self.assertEqual(re.findall(r"<trc:RecordingItem><tt:RecordingToken>([^<]+)<", body), ["Recording", "Recording_s1", "Recording_sub"])
+        # Recording Search lists the same set; the new one holds nothing
+        _, body = self.call(conf, "search_service", "GetRecordingSummary")
+        self.assertIn("<tt:NumberRecordings>3</tt:NumberRecordings>", body)
+        _, body = self.call(conf, "recording_service", "GetRecordingOptions", "<RecordingToken>Recording_sub</RecordingToken>")
+        self.assertIn('<trc:Job Spare="1" CompatibleSources="Profile_1"/>', body)
+        # on the card, not recorded: no job (its JobState event is not one the
+        # notify server has)
+        _, body = self.call(conf, "recording_service", "GetRecordingOptions", "<RecordingToken>Recording_s1</RecordingToken>")
+        self.assertIn('<trc:Job Spare="0" CompatibleSources=""/>', body)
+        # without a control, nothing can be created
+        conf2 = self.conf("enabled=false\nstreams=main\nrunning=0")
+        _, body = self.call(conf2, "recording_service", "GetRecordingOptions", "<RecordingToken>Recording_sub</RecordingToken>")
+        self.assertIn('<trc:Job Spare="0" CompatibleSources="Profile_1"/>', body)
+
+    def test_create_and_delete_a_job(self):
+        conf, log = self.recorder("main")
+        self.assertEqual(self.jobs(conf), [("RecordingJob", "Idle", "Profile_0")])
+        job = ("<JobConfiguration><tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:Mode>Active</tt:Mode><tt:Priority>1</tt:Priority>"
+               '<tt:Source><tt:SourceToken Type="http://www.onvif.org/ver10/schema/Profile"><tt:Token>Profile_1</tt:Token></tt:SourceToken>'
+               "</tt:Source></JobConfiguration>")
+        st, body = self.call(conf, "recording_service", "CreateRecordingJob", job)
+        self.assertEqual(st, 200, body)
+        self.assertIn("<trc:JobToken>RecordingJob_sub</trc:JobToken>", body)
+        self.assertRegex(body, r"<trc:JobConfiguration><tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:Mode>Active</tt:Mode>"
+                               r"<tt:Priority>1</tt:Priority><tt:Source><tt:SourceToken Type=\"[^\"]+/Profile\"><tt:Token>Profile_1<")
+        # the stream added to the recorder's, then recording switched on
+        self.assertEqual(log.read_text(), "streams main,sub:sub\nmode Active\n")
+        self.assertEqual(self.jobs(conf), [("RecordingJob", "Active", "Profile_0"), ("RecordingJob_sub", "Active", "Profile_1")])
+        _, body = self.call(conf, "recording_service", "GetRecordingJobState", "<JobToken>RecordingJob_sub</JobToken>")
+        self.assertIn("<tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:State>Active</tt:State>", body)
+        st, body = self.call(conf, "recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob_sub</JobToken>")
+        self.assertEqual(st, 200, body)
+        self.assertIn("DeleteRecordingJobResponse", body)
+        self.assertEqual(log.read_text(), "streams main,sub:sub\nmode Active\nstreams main\n")
+        self.assertEqual(self.jobs(conf), [("RecordingJob", "Active", "Profile_0")])
+        # an Idle job on an idle recorder leaves the switch alone
+        st, body = self.call(conf, "recording_service", "SetRecordingJobMode", "<JobToken>RecordingJob</JobToken><Mode>Idle</Mode>")
+        st, body = self.call(conf, "recording_service", "CreateRecordingJob", job.replace(">Active<", ">Idle<"))
+        self.assertEqual(st, 200, body)
+        self.assertEqual(log.read_text().splitlines()[-1], "streams main,sub:sub")
+
+    def test_create_and_delete_faults(self):
+        conf, log = self.recorder("main,s1_main:s2")
+
+        def create(recording, profile="Profile_1", mode="Active", kind="Profile"):
+            return self.call(conf, "recording_service", "CreateRecordingJob",
+                             f"<JobConfiguration><tt:RecordingToken>{recording}</tt:RecordingToken><tt:Mode>{mode}</tt:Mode>"
+                             f'<tt:Priority>1</tt:Priority><tt:Source><tt:SourceToken Type="http://www.onvif.org/ver10/schema/{kind}">'
+                             f"<tt:Token>{profile}</tt:Token></tt:SourceToken></tt:Source></JobConfiguration>")
+
+        for args, code, sub in ((("Nothing",), "Sender", "ter:NoRecording"),
+                                (("Recording",), "Receiver", "ter:MaxRecordingJobs"),       # it has a job
+                                (("Recording_s1",), "Receiver", "ter:MaxRecordingJobs"),    # the card's, no spare job
+                                (("Recording_sub", "Profile_0"), "Sender", "ter:BadConfiguration"),  # not its profile
+                                (("Recording_sub", "Profile_9"), "Sender", "ter:BadConfiguration"),
+                                (("Recording_sub", "Profile_1", "Paused"), "Sender", "ter:BadConfiguration"),
+                                (("Recording_sub", "Profile_1", "Active", "Receiver"), "Sender", "ter:BadConfiguration")):
+            with self.subTest(args=args):
+                st, body = create(*args)
+                self.assertNotEqual(st, 200)
+                self.assertIn(code, body)
+                self.assertIn(sub, body)
+        # the first stream's job is not deleted; an unknown one faults
+        st, body = self.call(conf, "recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob</JobToken>")
+        self.assertIn("ter:CannotDelete", body)
+        st, body = self.call(conf, "recording_service", "DeleteRecordingJob", "<JobToken>RecordingJob_sub</JobToken>")
+        self.assertIn("ter:NoRecordingJob", body)
+        self.assertFalse(log.exists())
+        # three streams: no room for another
+        st, body = create("Recording_sub")
+        self.assertEqual(st, 200, body)
+        st, body = create("Recording_s1")
+        self.assertIn("ter:MaxRecordingJobs", body)
+        # switching recording on fails: the streams are put back
+        conf3, log3 = self.recorder("main")
+        c = json.loads(conf3.read_text())
+        control = Path(c["recording"]["control"])
+        control.write_text(control.read_text().replace("mode)", "mode) exit 1 ;;\nnomode)"))
+        st, body = self.call(conf3, "recording_service", "CreateRecordingJob",
+                             "<JobConfiguration><tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:Mode>Active</tt:Mode><tt:Priority>1</tt:Priority>"
+                             '<tt:Source><tt:SourceToken Type="http://www.onvif.org/ver10/schema/Profile"><tt:Token>Profile_1</tt:Token>'
+                             "</tt:SourceToken></tt:Source></JobConfiguration>")
+        self.assertIn("ter:ActionFailed", body)
+        self.assertEqual(log3.read_text(), "streams main,sub:sub\nmode Active\nstreams main\n")
+        self.assertEqual(self.jobs(conf3), [("RecordingJob", "Idle", "Profile_0")])
+        # a control that fails
+        conf2, _ = self.recorder("main")
+        c = json.loads(conf2.read_text())
+        c["recording"]["control"] = "false"
+        conf2.write_text(json.dumps(c))
+        st, body = self.call(conf2, "recording_service", "CreateRecordingJob",
+                             "<JobConfiguration><tt:RecordingToken>Recording_sub</tt:RecordingToken><tt:Mode>Idle</tt:Mode><tt:Priority>1</tt:Priority>"
+                             '<tt:Source><tt:SourceToken Type="http://www.onvif.org/ver10/schema/Profile"><tt:Token>Profile_1</tt:Token>'
+                             "</tt:SourceToken></tt:Source></JobConfiguration>")
+        self.assertIn("ter:ActionFailed", body)
+
+    @unittest.skipUnless(NOTIFY.exists(), f"build the notify server first ({NOTIFY} not found)")
+    @unittest.skipUnless(namespace_available(), "unshare cannot make a user and mount namespace here")
+    def test_job_events_follow_create_and_delete(self):
+        # a job's JobState property: Initialized when it is created, Deleted
+        # when it is deleted; the notify server knows the jobs that may be
+        # created from the list -r writes
+        work = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        script = (f'mount -t tmpfs none /run && mount -t tmpfs none /var && mount -t tmpfs none /dev/shm || exit 77\n'
+                  f'mkdir -p /run/motion\nexec "{sys.executable}" - "{Path(__file__).parent}" "{ROOT}" "{SERVER}" "{NOTIFY}" "{work}"\n')
+        (work / "run.sh").write_text(script)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        for k in ("ASAN_OPTIONS", "UBSAN_OPTIONS"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+        r = subprocess.run(["unshare", "-rmn", "sh", str(work / "run.sh")], input=JOB_EVENTS_DRIVER.encode(), env=env,
+                           capture_output=True, timeout=60)
+        err = r.stderr.decode(errors="replace")
+        if r.returncode == 77:
+            self.skipTest("the namespace's tmpfs mounts failed")
+        self.assertEqual(r.returncode, 0, err[-1500:])
+        for report in ("runtime error:", "ERROR: AddressSanitizer"):
+            self.assertNotIn(report, err, err[-1500:])
+        steps = json.loads(r.stdout.decode().strip().splitlines()[-1])
+        # the recorded streams' jobs and one per profile's stream, under the
+        # tag rmr would give it
+        self.assertEqual(steps["list"], ["RecordingJob", "RecordingJob_s1", "RecordingJob_main", "RecordingJob_sub"])
+        self.assertEqual(steps["start"], [["Initialized", "RecordingJob", "Idle"], ["Initialized", "RecordingJob_s1", "Idle"]])
+        self.assertEqual(steps["idle"], [[], True])
+        self.assertEqual(steps["deleted_s1"], [["Deleted", "RecordingJob_s1", "Idle"]])
+        self.assertEqual(steps["created"], [["Initialized", "RecordingJob_sub", "Idle"]])
+        self.assertEqual(steps["deleted"], [["Deleted", "RecordingJob_sub", "Idle"]])
+        self.assertEqual(steps["files"], ["recording_job_RecordingJob"])
+        self.assertEqual(steps["reused"], [["Initialized", "RecordingJob", "Idle"]])
 
     # ---------------------------------------------------------------- faults
     def test_set_recording_job_mode_switches_the_recorder(self):

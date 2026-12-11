@@ -127,7 +127,9 @@ Recording Control (`/onvif/recording_service`) describes the
 recorder as ONVIF recordings and jobs: the streams it is set to record (one
 recording each, as Recording Search names them, with the recordings on the
 storage), one job per configured stream, whose source is the media profile of
-its stream (`main` the first profile, `sub` the second).
+its stream (`main` the first profile, `sub` the second). A media profile whose
+stream is not recorded has an empty recording too (`Recording_sub` for the
+second), tagged as rmr would tag it, on which a job can be created.
 ```
 "recording": {
   "enable": true,
@@ -145,24 +147,38 @@ enabled, else `Idle`; its state is `Active` while the recorder runs armed (also
 when it was switched on at run time with recording off in its configuration),
 `Error` when it is enabled but not running or not armed.
 
-`control` is a shell command run with `mode Active` or `mode Idle` by
-`SetRecordingJobMode`: it switches recording on or off and exits 0 when done.
-The recorder has one switch for all its streams, so every job takes the mode
-set on one. Without `control`, `SetRecordingJobMode` faults
-`ter:ActionNotSupported`; recordings, tracks and jobs cannot be created,
-changed or deleted (those operations fault `ter:ActionNotSupported` too).
+`control` is a shell command, run with `mode Active` or `mode Idle` by
+`SetRecordingJobMode` (it switches recording on or off) and with `streams
+<list>` by `CreateRecordingJob` and `DeleteRecordingJob` (it sets the
+recorder's `[recording] streams` to the list, `ring[:tag]` items as rmr reads
+them, and applies it); it exits 0 when done. The recorder has one switch for
+all its streams, so every job takes the mode set on one, and a job created
+`Active` switches recording on (when that fails, the streams are put back). A
+job is created on a profile's empty recording, from that profile, while the
+recorder has room for another stream (three) and the job is one the notify
+daemon has events for (below); the first stream's job, which rmr records
+untagged, is not deleted (`ter:CannotDelete`; `SetRecordingJobMode Idle` stops
+it). Creating and deleting take a lock (`/run/motion/recording_jobs.lock`), one
+at a time. Without `control`, these operations fault `ter:ActionNotSupported`;
+recordings and tracks cannot be created, changed or deleted, nor a job's
+configuration changed (those operations fault `ter:ActionNotSupported` too).
 The service is advertised only when `enable` is set and `state` is not empty.
 
 Each job's state is a `tns1:RecordingConfig/JobState` property event (Source
 `RecordingJobToken`, Data `State`, a string): the service writes it to
-`/run/motion/recording_job_<job>` when it reads or changes the state, and the
-notify daemon sends it when the file's content changes. The jobs it makes
-events for are listed in `/run/motion/recording_jobs`, written by
-`onvif_simple_server -c CONF -r` before the daemon starts (Thingino's
-`S97onvif_notify` runs it); with recording off, `-r` removes the list. Restart
-the notify daemon after the recorder's streams change. A change of the
-recorder that no Recording Control call sees (the recorder stopping, recording
-switched elsewhere) is sent at the next call that reads the state.
+`/run/motion/recording_job_<job>` when it reads or changes the state (a reading
+call only updates a file that is there; creating a job makes it), and removes
+the file when the job is deleted; the notify daemon sends `Initialized` when
+the file appears, `Changed` when its content changes and `Deleted` when it is
+removed. The jobs it makes events for are listed in
+`/run/motion/recording_jobs`, written by `onvif_simple_server -c CONF -r`
+before the daemon starts (Thingino's `S97onvif_notify` runs it): the recorded
+streams' jobs and one for each media profile's stream under the tag rmr would
+give it (`RecordingJob_main`, `RecordingJob_sub`), which may be created later;
+with recording off, `-r` removes the list. Restart the notify daemon after the
+recorder's streams change outside Recording Control. A change of the recorder
+that no Recording Control call sees (the recorder stopping, recording switched
+elsewhere) is sent at the next call that reads the state.
 
 ## /etc/onvif.d/preset_tours.json
 Created and updated by the PTZ service at runtime (`ptz_service.c`). Holds the

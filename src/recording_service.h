@@ -26,6 +26,8 @@ int recording_get_recording_job_configuration();
 int recording_get_recording_job_state();
 int recording_get_recording_options();
 int recording_set_recording_job_mode();
+int recording_create_recording_job();
+int recording_delete_recording_job();
 void recording_write_job_states(int with_list);
 
 int recording_unsupported(const char *method);
