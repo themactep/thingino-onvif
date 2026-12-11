@@ -652,13 +652,15 @@ static int mp4_next(mp4_it_t *it, char type[5], const uint8_t **body, size_t *bl
 
 static const uint8_t *mp4_find(const uint8_t *p, size_t len, const char *type, size_t *blen)
 {
-    mp4_it_t it = {p, p + len};
+    mp4_it_t it;
     char t[5];
     const uint8_t *b;
     size_t bl;
 
     if (!p)
         return NULL;
+    it.p = p;
+    it.end = p + len;
     while (mp4_next(&it, t, &b, &bl))
         if (memcmp(t, type, 4) == 0) {
             *blen = bl;
@@ -705,7 +707,7 @@ static void mp4_codec(const char *fourcc, char *out, size_t n)
 
 static void mp4_trak(const uint8_t *b, size_t bl, mp4_track_t *tk, mp4_info_t *mi)
 {
-    size_t l, ml, sl;
+    size_t l = 0, ml = 0, sl = 0;
     const uint8_t *tkhd = mp4_find(b, bl, "tkhd", &l);
     const uint8_t *mdia = mp4_find(b, bl, "mdia", &ml);
     const uint8_t *m, *hd, *stbl, *stsd;

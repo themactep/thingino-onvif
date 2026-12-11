@@ -63,19 +63,21 @@ def full(t, version, flags, *parts):
     return box(t, struct.pack(">I", (version << 24) | flags), *parts)
 
 
-def trak(track_id, handler, timescale, entry):
+def trak(track_id, handler, timescale, entry, minf=True):
     tkhd = full(b"tkhd", 0, 3, struct.pack(">IIIII", 0, 0, track_id, 0, 0), b"\0" * 60)
     mdhd = full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, timescale, 0, 0x55c4, 0))
     hdlr = full(b"hdlr", 0, 0, struct.pack(">I4s", 0, handler), b"\0" * 12, b"x\0")
     stsd = full(b"stsd", 0, 0, struct.pack(">I", 1), entry)
+    if not minf:
+        return box(b"trak", tkhd, box(b"mdia", mdhd, hdlr))
     return box(b"trak", tkhd, box(b"mdia", mdhd, hdlr, box(b"minf", box(b"stbl", stsd))))
 
 
-def fmp4(trun=None):
+def fmp4(trun=None, video_minf=True):
     avc1 = box(b"avc1", b"\0" * 6, struct.pack(">H", 1), b"\0" * 16, struct.pack(">HH", 1280, 720), b"\0" * 50)
     mp4a = box(b"mp4a", b"\0" * 6, struct.pack(">H", 1), b"\0" * 8, struct.pack(">HHHHI", 1, 16, 0, 0, 16000 << 16))
     trex = full(b"trex", 0, 0, struct.pack(">IIIII", 1, 1, 0, 0, 0)) + full(b"trex", 0, 0, struct.pack(">IIIII", 2, 1, 0, 0, 0))
-    moov = box(b"moov", full(b"mvhd", 0, 0, b"\0" * 96), trak(1, b"vide", 90000, avc1), trak(2, b"soun", 16000, mp4a),
+    moov = box(b"moov", full(b"mvhd", 0, 0, b"\0" * 96), trak(1, b"vide", 90000, avc1, video_minf), trak(2, b"soun", 16000, mp4a),
                box(b"mvex", trex))
     if trun is None:
         trun = full(b"trun", 0, 0x301, struct.pack(">Ii", 3, 0), *(struct.pack(">II", 3000, 100) for _ in range(3)))
@@ -360,6 +362,25 @@ class SearchCgiTest(unittest.TestCase):
                                                           f"<Time>{iso(ts('2026-12-08 10:01:00'))}</Time>"), path)
         self.assertLess(time.monotonic() - t0, 2.0)
         self.assertIn("<tt:Width>1280</tt:Width>", body)
+
+    def test_a_track_without_minf_is_skipped(self):
+        # a corrupt moov: the video track has no minf; the audio track is
+        # still read, and no size is used before it is set (run the
+        # sanitizer build to see the difference)
+        root = Path(self.tmp.name) / "nominf" / "raptor"
+        (root / "2026-12-08").mkdir(parents=True)
+        p = root / "2026-12-08" / "10-00-00.mp4"
+        p.write_bytes(fmp4(video_minf=False))
+        os.utime(p, (ts("2026-12-08 10:05:00"),) * 2)
+        conf = json.loads(self.conf.read_text())
+        conf["search"]["list"] = f"find {root} -name '*.mp4' -type f -exec stat -c '%Y %s %n' {{}} + 2>/dev/null"
+        path = root.parent / "onvif.json"
+        path.write_text(json.dumps(conf))
+        st, body = self.run_cgi("search_service", envelope("search_service", "GetMediaAttributes",
+                                                           f"<Time>{iso(ts('2026-12-08 10:01:00'))}</Time>"), path)
+        self.assertEqual(st, 200, body[-400:])
+        self.assertNotIn("<tt:Width>", body)
+        self.assertIn("<tt:Samplerate>16</tt:Samplerate>", body)
 
     def test_a_moment_opens_before_it_closes(self):
         # a file whose mtime is far from its name (a clock step) is a moment:
