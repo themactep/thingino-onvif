@@ -189,13 +189,7 @@ int events_create_pull_point_subscription()
         return -3;
     }
     sem_memory_wait();
-    subscription_id = 0;
-    for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
-        if (subscription_id < subs_evts->subscriptions[i].id) {
-            subscription_id = subs_evts->subscriptions[i].id;
-        }
-    }
-    subscription_id = (subscription_id == 65535) ? 1 : subscription_id + 1;
+    subscription_id = next_subscription_id(subs_evts);
     for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
         if (subs_evts->subscriptions[i].used == SUB_UNUSED) {
             free_subscription_slot(subs_evts, i);
@@ -696,13 +690,7 @@ int events_subscribe()
         return -4;
     }
     sem_memory_wait();
-    subscription_id = 0;
-    for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
-        if (subscription_id < subs_evts->subscriptions[i].id) {
-            subscription_id = subs_evts->subscriptions[i].id;
-        }
-    }
-    subscription_id = (subscription_id == 65535) ? 1 : subscription_id + 1;
+    subscription_id = next_subscription_id(subs_evts);
     for (i = 0; i < MAX_SUBSCRIPTIONS; i++) {
         if (subs_evts->subscriptions[i].used == SUB_UNUSED) {
             free_subscription_slot(subs_evts, i);
