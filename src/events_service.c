@@ -657,8 +657,8 @@ int events_subscribe()
         return -1;
     }
 
-    /* onvif_notify_server sends plain HTTP only */
-    if (strncasecmp(address, "https://", 8) == 0) {
+    /* onvif_notify_server treats any "https" prefix as TLS and sends plain HTTP */
+    if (strncasecmp(address, "https", 5) == 0) {
         log_error("Subscribe callback URL rejected (https not supported): %s", address);
         send_fault("events_service", "Sender", "ter:InvalidArgVal", "ter:InvalidArgVal", "Invalid argument", "Callback address must use http");
         return -2;

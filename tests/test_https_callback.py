@@ -40,6 +40,7 @@ NOTIFY = Path(os.environ.get("ONVIF_NOTIFY_SERVER", ROOT / "onvif_notify_server"
 USER, PASS = "tester", secrets.token_hex(8)
 STREAMER_CONFIGS = ["/run/prudynt.json", "/etc/prudynt.json", "/etc/streamer.d/rtsp.json", "/etc/timps.conf", "/etc/raptor.conf"]
 ADDRESSES = {"https": "https://192.0.2.10/onvif/notify", "HTTPS": "HTTPS://192.0.2.10:8443/onvif/notify",
+             "https-no-slash": "https:192.0.2.10/onvif/notify",
              "http": "http://192.0.2.10/onvif/notify"}
 
 
@@ -130,7 +131,7 @@ exit 0
         return out
 
     def test_https_address_is_refused(self):
-        for name in ("https", "HTTPS"):
+        for name in ("https", "HTTPS", "https-no-slash"):
             with self.subTest(address=ADDRESSES[name]):
                 out = self.answer(name)
                 self.assertNotIn("SubscribeResponse", out)
