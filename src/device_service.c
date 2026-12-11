@@ -1531,7 +1531,7 @@ int device_set_user()
 int device_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("device_service", -1);
+        send_action_not_supported_fault("device_service");
     else
         send_empty_response("tds", (char *) method);
     return -1;

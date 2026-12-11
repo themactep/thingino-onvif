@@ -3029,7 +3029,7 @@ int ptz_remove_preset()
 int ptz_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("ptz_service", -1);
+        send_action_not_supported_fault("ptz_service");
     else
         send_empty_response("tptz", (char *) method);
     return -1;

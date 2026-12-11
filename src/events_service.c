@@ -1414,7 +1414,7 @@ int events_set_synchronization_point()
 int events_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("events_service", -1);
+        send_action_not_supported_fault("events_service");
     else
         send_empty_response("tev", (char *) method);
     return -1;
