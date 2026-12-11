@@ -561,16 +561,17 @@ int main(int argc, char **argv)
         auth_error = 0;
     }
 
-    /* Events (tev): allow common subscription lifecycle methods as PRE_AUTH
-     * when the service is running in anonymous mode (no username configured).
-     * This covers GetEventProperties, CreatePullPointSubscription, PullMessages,
-     * Renew, Unsubscribe, SetSynchronizationPoint and GetServiceCapabilities.
+    /* Events (tev): GetServiceCapabilities is PRE_AUTH. GetEventProperties
+     * stays open too: Synology Surveillance Station asks for it before it
+     * authenticates (thingino-onvif #6, 74b4f70), and it shows only the topic
+     * set. The subscription calls (CreatePullPointSubscription, PullMessages,
+     * Renew, Unsubscribe, SetSynchronizationPoint) are open only in anonymous
+     * mode, by the branch above; with a user configured they need
+     * credentials like every other operation, or anyone on the network could
+     * read the camera's events.
      */
     if ((strcasecmp("events_service", prog_name) == 0)
-        && (strcasecmp("GetServiceCapabilities", method) == 0 || strcasecmp("GetEventProperties", method) == 0
-            || strcasecmp("CreatePullPointSubscription", method) == 0
-            || strcasecmp("PullMessages", method) == 0 || strcasecmp("Renew", method) == 0 || strcasecmp("Unsubscribe", method) == 0
-            || strcasecmp("SetSynchronizationPoint", method) == 0)) {
+        && (strcasecmp("GetServiceCapabilities", method) == 0 || strcasecmp("GetEventProperties", method) == 0)) {
         auth_error = 0;
     }
 
