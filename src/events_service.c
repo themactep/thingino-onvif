@@ -428,6 +428,13 @@ int events_pull_messages()
     // or SetSynchronizationPoint request is received
     at_least_one_message = 0;
     while ((at_least_one_message == 0) && (now <= now_p_timeout)) {
+        // Stop waiting when the subscription ends meanwhile (Unsubscribe, expiry)
+        sem_memory_wait();
+        if (subs_evts->subscriptions[sub_index].id != sub_id) {
+            sem_memory_post();
+            break;
+        }
+        sem_memory_post();
         for (i = 0; i < service_ctx.events_num && i < MAX_EVENTS; i++) {
             sem_memory_wait();
             if (subs_evts->events[i].pull_notify & (1 << sub_index)) {
@@ -447,18 +454,26 @@ int events_pull_messages()
     // Set correct termination time
     time(&now);
     sem_memory_wait();
+    // The slot may have been freed and taken by another subscription during
+    // the wait: its messages and termination time are not this request's.
+    // The semaphore is held from here to the end of the response.
+    if ((subs_evts->subscriptions[sub_index].id != sub_id) || (subs_evts->subscriptions[sub_index].used != SUB_PULL)) {
+        sem_memory_post();
+        destroy_shared_memory((void *) subs_evts, 0);
+        log_error("Subscription %d ended during PullMessages", sub_id);
+        send_fault("events_service", "Receiver", "wsrf-rw:ResourceUnknownFault", "wsrf-rw:ResourceUnknownFault", "Resource unknown", "");
+        return -9;
+    }
     if (previous_expire_time > now + interval2sec(timeout)) {
         subs_evts->subscriptions[sub_index].expire = previous_expire_time;
     } else {
         subs_evts->subscriptions[sub_index].expire = now + interval2sec(timeout);
     }
     expire_time = subs_evts->subscriptions[sub_index].expire;
-    sem_memory_post();
     to_iso_date(iso_str, sizeof(iso_str), now);
     to_iso_date(iso_str_2, sizeof(iso_str_2), expire_time);
 
     // We need 1st step to evaluate content length
-    sem_memory_wait();
     for (c = 0; c < 2; c++) {
         if (c == 0) {
             dest = NULL;
