@@ -70,6 +70,57 @@ int events_get_service_capabilities()
                epullpoint);
 }
 
+/* A copy of a topic path with every namespace prefix taken off its levels
+ * ("tns1:VideoSource/tns1:MotionAlarm" and "tns:VideoSource/MotionAlarm"
+ * both become "VideoSource/MotionAlarm"), so that the check below does not
+ * depend on the prefix a client binds the topic namespace to. */
+static void strip_topic_prefixes(const char *in, char *out, size_t size)
+{
+    size_t o = 0;
+    const char *seg = in;
+
+    while (*in && o + 1 < size) {
+        if ((*in == '/') || (*in == '|')) {
+            out[o++] = *in++;
+            seg = in;
+            continue;
+        }
+        if (*in == ':') {
+            /* drop the prefix written since the start of this level */
+            o -= (size_t) (in - seg);
+            in++;
+            seg = in;
+            continue;
+        }
+        out[o++] = *in++;
+    }
+    out[o] = '\0';
+}
+
+/* A TopicExpression filter that names none of the device's topics gets
+ * wsnt:TopicNotSupportedFault (WS-BaseNotification 4.2, EVENT-3-1-22)
+ * instead of a subscription that never delivers anything. Prefixes are
+ * compared without their names; an expression too long to store is left
+ * alone (it is stored empty, which delivers every event). */
+static int topic_expression_supported(const char *te)
+{
+    char expr[MAX_LEN];
+    char topic[MAX_LEN];
+    int i;
+
+    if ((te == NULL) || (te[0] == '\0') || (strlen(te) >= MAX_LEN - 1))
+        return 1;
+    strip_topic_prefixes(te, expr, sizeof(expr));
+    for (i = 0; i < service_ctx.events_num && i < MAX_EVENTS; i++) {
+        if (service_ctx.events[i].topic == NULL)
+            continue;
+        strip_topic_prefixes(service_ctx.events[i].topic, topic, sizeof(topic));
+        if (is_topic_in_expression(expr, topic))
+            return 1;
+    }
+    return 0;
+}
+
 int events_create_pull_point_subscription()
 {
     const char *element;
@@ -102,6 +153,15 @@ int events_create_pull_point_subscription()
     } else {
         te = get_element("TopicExpression", "Body");
         mc = get_element("MessageContent", "Body");
+    }
+    if (!topic_expression_supported(te)) {
+        send_fault("events_service",
+                   "Sender",
+                   "wsnt:TopicNotSupportedFault",
+                   "wsnt:TopicNotSupportedFault",
+                   "Topic not supported",
+                   "The topic expression matches no topic of this device");
+        return -4;
     }
 
     time(&now);
@@ -605,6 +665,15 @@ int events_subscribe()
     } else {
         te = get_element("TopicExpression", "Body");
         mc = get_element("MessageContent", "Body");
+    }
+    if (!topic_expression_supported(te)) {
+        send_fault("events_service",
+                   "Sender",
+                   "wsnt:TopicNotSupportedFault",
+                   "wsnt:TopicNotSupportedFault",
+                   "Topic not supported",
+                   "The topic expression matches no topic of this device");
+        return -4;
     }
 
     time(&now);
