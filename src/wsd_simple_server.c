@@ -17,6 +17,7 @@
 
 #include "log.h"
 #include "mxml_wrapper.h"
+#include "scopes.h"
 #include "utils.h"
 
 #include <ctype.h>
@@ -794,10 +795,14 @@ static void build_scopes_from_config(JsonValue *root)
     for (i = 0; i < count; i++) {
         JsonValue *item = get_array_item(array, i);
         const char *value = json_object_get_string(item);
+        char filled[256];
         int n;
 
         if (value == NULL || value[0] == '\0')
             continue;
+        // as GetScopes does: "onvif://www.onvif.org/name" and ".../hardware" get the device's value
+        if (scope_fill_bare(value, OS_RELEASE_FILE, filled, sizeof(filled)))
+            value = filled;
         n = snprintf(scopes + used, sizeof(scopes) - used, "%s%s", used ? " " : "", value);
         if (n < 0 || (size_t) n >= sizeof(scopes) - used)
             break;
@@ -1416,6 +1421,31 @@ static void reload_discovery(void)
     }
 }
 
+/*
+ * The name scope is the host name (scope_fill_bare()), which can change
+ * while the daemon runs (the WebUI sets it live). GetScopes reads it per
+ * request; this keeps discovery the same, through the reload a SIGHUP does.
+ * The first call only records the current name.
+ */
+static int host_name_changed(void)
+{
+    static char last[256];
+    static int known;
+    char now[sizeof(last)];
+
+    if (gethostname(now, sizeof(now)) != 0)
+        return 0;
+    now[sizeof(now) - 1] = '\0';
+    if (known && strcmp(now, last) == 0)
+        return 0;
+    snprintf(last, sizeof(last), "%s", now);
+    if (!known) {
+        known = 1;
+        return 0;
+    }
+    return 1;
+}
+
 static void print_usage(char *progname)
 {
     fprintf(
@@ -1641,6 +1671,7 @@ int main(int argc, char **argv)
         log_info("Non-discoverable mode: not opening the discovery socket");
     }
 
+    host_name_changed(); // the name the scope list was built with
     while (!exit_main) {
         if (non_discoverable) {
             pause();
@@ -1674,7 +1705,7 @@ int main(int argc, char **argv)
                 break;
             }
             if (ready == 0) {
-                if (reload_requested) {
+                if (reload_requested || host_name_changed()) {
                     reload_requested = 0;
                     reload_discovery();
                 }
@@ -1697,7 +1728,7 @@ int main(int argc, char **argv)
             pause();
         }
 
-        if (reload_requested) {
+        if (reload_requested || host_name_changed()) {
             reload_requested = 0;
             reload_discovery();
         }

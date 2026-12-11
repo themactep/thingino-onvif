@@ -23,7 +23,12 @@ WS-Discovery 2005/04 specification it normatively references.
 
 Types advertise both `tdn:NetworkVideoTransmitter` and the ONVIF-required
 `tds:Device`. Scopes come from the `scopes` array in `/etc/onvif.json`, so
-WS-Discovery matches `GetScopes` and `GetCapabilities`.
+WS-Discovery matches `GetScopes` and `GetCapabilities`. An entry that stops
+at its category, `onvif://www.onvif.org/name` or
+`onvif://www.onvif.org/hardware`, is completed with the host name or the
+`IMAGE_ID` of `/etc/os-release` (characters outside RFC 3986's unreserved
+set become `_`), in both servers. The daemon checks the host name every
+second and reloads, with an updated Hello, when it changes.
 
 ## Message size
 

@@ -9,8 +9,11 @@ Core 26.06 discovery requirements:
 
 - Hello, ProbeMatches and ResolveMatches carry
   `tdn:NetworkVideoTransmitter tds:Device`.
-- The configured `scopes` list is advertised unchanged, so it matches
-  `GetScopes`.
+- The configured `scopes` list is advertised as `GetScopes` returns it. A
+  bare `onvif://www.onvif.org/name` or `onvif://www.onvif.org/hardware`
+  entry is completed with the host name or the `IMAGE_ID` of
+  `/etc/os-release`: Home Assistant takes the last path segment of these
+  scopes as the device's name and hardware.
 - The default fallback scope list includes `Profile/Streaming`, hardware,
   name, MAC, serial number and location.
 - Probe types and scopes are matched before a response is sent.
