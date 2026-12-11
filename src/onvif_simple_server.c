@@ -458,7 +458,10 @@ int main(int argc, char **argv)
                 auth_error = 4;
             }
 
-            if (auth_error == 0) {
+            if ((auth_error == 0) && (service_ctx.password == NULL)) {
+                log_error("No password configured for user %s", service_ctx.username);
+                auth_error = 10;
+            } else if (auth_error == 0) {
                 // Calculate digest and check the password
                 // Digest = B64ENCODE( SHA1( B64DECODE( Nonce ) + Date + Password ) )
                 if (nonce_size + strlen(security.created) + strlen(service_ctx.password) > sizeof(auth)) {
