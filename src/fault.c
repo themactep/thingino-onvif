@@ -129,6 +129,21 @@ int send_action_failed_fault(char *service, int code)
 }
 
 /**
+ * An operation the service does not implement: env:Receiver/
+ * ter:ActionNotSupported (Core 5.8.2.2), in the form of
+ * roleoroleo/onvif_simple_server's function of the same name.
+ */
+int send_action_not_supported_fault(char *service)
+{
+    return send_fault(service,
+                      "Receiver",
+                      "ter:ActionNotSupported",
+                      "ter:NotSupported",
+                      "Optional Action Not Implemented",
+                      "The requested action is not implemented by the device.");
+}
+
+/**
  * The Digest challenge of every 401 (RFC 7616 3.3): MD5, the algorithm
  * RFC 2617 clients know, with qop=auth; http_digest_check() also takes a
  * SHA-256 answer. stale=true tells a client its password was right and

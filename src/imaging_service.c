@@ -1570,7 +1570,7 @@ int imaging_set_current_preset()
 int imaging_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("imaging_service", -1);
+        send_action_not_supported_fault("imaging_service");
     else
         send_empty_response("timg", (char *) method);
     return -1;

@@ -322,7 +322,7 @@ int deviceio_set_relay_output_state()
 int deviceio_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("deviceio_service", -1);
+        send_action_not_supported_fault("deviceio_service");
     else
         send_empty_response("tmd", (char *) method);
     return -1;

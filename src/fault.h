@@ -22,6 +22,7 @@ int send_fault(char *service, char *rec_send, char *subcode, char *subcode_ex, c
 int send_pull_messages_fault(char *timeout, char *message_limit);
 int send_action_failed_fault(char *service, int code);
 int send_authentication_error();
+int send_action_not_supported_fault(char *service);
 int send_authentication_error_stale(int stale);
 int send_authentication_challenge();
 

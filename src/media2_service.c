@@ -1941,7 +1941,7 @@ int media2_set_audio_output_configuration()
 int media2_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("media2_service", -1);
+        send_action_not_supported_fault("media2_service");
     else
         send_empty_response("tr2", (char *) method);
     return -1;

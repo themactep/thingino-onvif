@@ -2423,7 +2423,7 @@ int media_set_synchronization_point()
 int media_unsupported(const char *method)
 {
     if (service_ctx.adv_fault_if_unknown == 1)
-        send_action_failed_fault("media_service", -1);
+        send_action_not_supported_fault("media_service");
     else
         send_empty_response("trt", (char *) method);
     return -1;
