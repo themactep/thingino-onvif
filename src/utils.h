@@ -105,6 +105,8 @@ char *trim(char *s);
 char *trim_mf(char *s);
 int html_escape(char *url, int max_len);
 int hashSHA1(char *input, unsigned long inputSize, char *output, int output_size);
+int hashMD5(char *input, unsigned long input_size, char *output, int output_size);
+int hashSHA256(char *input, unsigned long input_size, char *output, int output_size);
 void b64_decode(unsigned char *input, unsigned int input_size, unsigned char *output, unsigned long *output_size);
 void b64_encode(unsigned char *input, unsigned int input_size, unsigned char *output, unsigned long *output_size);
 int interval2sec(const char *interval);

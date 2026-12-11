@@ -39,11 +39,15 @@
 #ifdef HAVE_WOLFSSL
 #include <wolfssl/options.h>
 #include <wolfssl/wolfcrypt/coding.h>
+#include <wolfssl/wolfcrypt/md5.h>
 #include <wolfssl/wolfcrypt/sha.h>
+#include <wolfssl/wolfcrypt/sha256.h>
 #else
 #ifdef HAVE_MBEDTLS
 #include <mbedtls/base64.h>
+#include <mbedtls/md5.h>
 #include <mbedtls/sha1.h>
+#include <mbedtls/sha256.h>
 #else
 #include <tomcrypt.h>
 #endif
@@ -1109,6 +1113,68 @@ int hashSHA1(char *input, unsigned long input_size, char *output, int output_siz
     sha1_process(&md, (const unsigned char *) input, input_size);
     //Finish the hash calculation
     sha1_done(&md, output);
+#endif //HAVE_MBEDTLS
+#endif //HAVE_WOLFSSL
+
+    return 0;
+}
+
+int hashMD5(char *input, unsigned long input_size, char *output, int output_size)
+{
+    if (output_size < 16)
+        return -1;
+
+#ifdef HAVE_WOLFSSL
+    wc_Md5 md5;
+    wc_InitMd5(&md5);
+    wc_Md5Update(&md5, (const byte *) input, input_size);
+    wc_Md5Final(&md5, (byte *) output);
+#else
+#ifdef HAVE_MBEDTLS
+    mbedtls_md5_context ctx;
+
+    mbedtls_md5_init(&ctx);
+    mbedtls_md5_starts(&ctx);
+    mbedtls_md5_update(&ctx, (const unsigned char *) input, input_size);
+    mbedtls_md5_finish(&ctx, (unsigned char *) output);
+    mbedtls_md5_free(&ctx);
+#else
+    hash_state md;
+
+    md5_init(&md);
+    md5_process(&md, (const unsigned char *) input, input_size);
+    md5_done(&md, (unsigned char *) output);
+#endif //HAVE_MBEDTLS
+#endif //HAVE_WOLFSSL
+
+    return 0;
+}
+
+int hashSHA256(char *input, unsigned long input_size, char *output, int output_size)
+{
+    if (output_size < 32)
+        return -1;
+
+#ifdef HAVE_WOLFSSL
+    wc_Sha256 sha;
+    wc_InitSha256(&sha);
+    wc_Sha256Update(&sha, (const byte *) input, input_size);
+    wc_Sha256Final(&sha, (byte *) output);
+#else
+#ifdef HAVE_MBEDTLS
+    mbedtls_sha256_context ctx;
+
+    mbedtls_sha256_init(&ctx);
+    mbedtls_sha256_starts(&ctx, 0);
+    mbedtls_sha256_update(&ctx, (const unsigned char *) input, input_size);
+    mbedtls_sha256_finish(&ctx, (unsigned char *) output);
+    mbedtls_sha256_free(&ctx);
+#else
+    hash_state md;
+
+    sha256_init(&md);
+    sha256_process(&md, (const unsigned char *) input, input_size);
+    sha256_done(&md, (unsigned char *) output);
 #endif //HAVE_MBEDTLS
 #endif //HAVE_WOLFSSL
 

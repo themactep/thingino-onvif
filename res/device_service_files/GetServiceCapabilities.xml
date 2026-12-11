@@ -24,7 +24,7 @@
                               SAMLToken="false"
                               KerberosToken="false"
                               UsernameToken="true"
-                              HttpDigest="false"
+                              HttpDigest="true"
                               RELToken="false"
                               MaxUsers="1"
                               MaxUserNameLength="32"
