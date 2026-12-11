@@ -7,6 +7,9 @@
 - A PullMessages that is still waiting (its Timeout) when its subscription is
   unsubscribed must not deliver, or take, the messages of a subscription that
   takes the freed slot meanwhile, nor set that subscription's termination time.
+- SetSynchronizationPoint must accept every subscription id the server hands
+  out (1 to 65535), as PullMessages, Renew and Unsubscribe do, not only ids up
+  to MAX_SUBSCRIPTIONS.
 
 Each case runs onvif_notify_server and the events_service CGI against each
 other through their shared memory, with the stock res/onvif.json. Both use
@@ -268,6 +271,32 @@ class PullAndSyncIdsTest(unittest.TestCase):
             self.assertIsNotNone(m, body)
             left = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ")) - time.time()
             self.assertLess(left, 60, f"the second subscription's termination time was moved to {m.group(1)}")
+        self.in_namespace(case)
+
+    def test_set_synchronization_point_takes_an_id_above_max_subscriptions(self):
+        def case():
+            # ids 1 to 31 in slots 0 to 30; ending 1 and 2 frees slots 0 and 1, and the
+            # next two get 32 and 33 under either way of handing ids out (the highest
+            # in use plus one, or the one after the last); slot 31 stays unused
+            ids = [self.subscribe() for _ in range(MAX_SUBSCRIPTIONS - 1)]
+            self.assertEqual(ids, list(range(1, MAX_SUBSCRIPTIONS)))
+            self.call("Unsubscribe", sub=1)
+            self.assertEqual(self.subscribe(), MAX_SUBSCRIPTIONS)
+            self.call("Unsubscribe", sub=2)
+            sub = self.subscribe()
+            self.assertEqual(sub, MAX_SUBSCRIPTIONS + 1)
+            self.assertEqual(self.slots().get(1), sub)
+            body = self.call("SetSynchronizationPoint", sub=sub)
+            self.assertIn("SetSynchronizationPointResponse", body, body[-600:])
+            self.assertNotIn("Fault", body)
+        self.in_namespace(case)
+
+    def test_set_synchronization_point_still_faults_an_unknown_id(self):
+        def case():
+            self.subscribe()
+            for sub in (2, MAX_SUBSCRIPTIONS + 1, 65535, 65536):
+                body = self.call("SetSynchronizationPoint", sub=sub)
+                self.assertIn("ResourceUnknownFault", body, f"sub={sub}: {body[-600:]}")
         self.in_namespace(case)
 
 
