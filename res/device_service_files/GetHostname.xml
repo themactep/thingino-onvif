@@ -5,8 +5,8 @@
     <SOAP-ENV:Body>
         <tds:GetHostnameResponse>
             <tds:HostnameInformation>
-                <tt:Name>%HOSTNAME%</tt:Name>
                 <tt:FromDHCP>%FROM_DHCP%</tt:FromDHCP>
+                <tt:Name>%HOSTNAME%</tt:Name>
             </tds:HostnameInformation>
         </tds:GetHostnameResponse>
     </SOAP-ENV:Body>
