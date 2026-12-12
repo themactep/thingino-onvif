@@ -257,6 +257,8 @@ static const onvif_method_entry_t onvif_dispatch_table[] = {
     {"recording_service", "GetRecordingJobState", recording_get_recording_job_state, condition_recording_enabled},
     {"recording_service", "GetRecordingOptions", recording_get_recording_options, condition_recording_enabled},
     {"recording_service", "SetRecordingJobMode", recording_set_recording_job_mode, condition_recording_enabled},
+    {"recording_service", "CreateRecordingJob", recording_create_recording_job, condition_recording_enabled},
+    {"recording_service", "DeleteRecordingJob", recording_delete_recording_job, condition_recording_enabled},
 
     // Recording Search service methods (when search is configured)
     {"search_service", "GetServiceCapabilities", search_get_service_capabilities, condition_search_enabled},

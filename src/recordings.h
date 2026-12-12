@@ -51,8 +51,17 @@ typedef struct {
     int probed;
     int recording;      /* the newest file was written to within gap_seconds */
     int configured;     /* one of the streams the recorder is set to record */
-    char ring[TAG_LEN]; /* its stream (ring), when configured */
+    int offered;        /* not recorded, offered for a job on a media profile's stream */
+    char ring[TAG_LEN]; /* its stream (ring), when configured or offered */
 } rec_t;
+
+/* a stream the recorder records, in its [recording] streams order */
+typedef struct {
+    char ring[TAG_LEN];
+    char tag[TAG_LEN]; /* empty for the first */
+} rec_stream_t;
+
+#define MAX_STREAMS 3 /* rmr records at most three streams */
 
 /* The recorder's configuration and state, from recording.state */
 typedef struct {
@@ -73,12 +82,18 @@ extern rec_t rec_list[MAX_RECS];
 extern int rec_count;
 extern time_t rec_now;
 extern rec_state_t rec_state;
+extern rec_stream_t rec_streams[MAX_STREAMS];
+extern int rec_nstreams;
 
 int rec_load(void);
 void rec_refresh_state(void);
 void rec_skip_listing(void);
 int rec_by_token(const char *token);
 const char *rec_profile_of_ring(const char *ring);
+const char *rec_ring_of_profile(const char *profile);
+int rec_ring_recorded(const char *ring);
+void rec_default_tag(const char *ring, char *tag, size_t size);
+int rec_streams_spec(char *buf, size_t size, const char *add_ring, const char *add_tag, const char *drop_tag);
 void rec_probe(int ri);
 int rec_mp4_probe(const char *path, mp4_info_t *mi);
 

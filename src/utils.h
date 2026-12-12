@@ -33,7 +33,7 @@
 #define MAX_IMAGING_ENTRIES 4
 #define MAX_SUBSCRIPTIONS 32 // MAX 32 - Increased from 8 to prevent subscription flooding
 #define EVENT_VALUE_LEN 16
-#define MAX_EVENTS 8         // MAX 32
+#define MAX_EVENTS 16 // MAX 32
 #define CONSUMER_REFERENCE_MAX_SIZE 256
 
 #define EVENTS_NONE 0
@@ -57,6 +57,8 @@ typedef struct {
     int is_on;
     char value[EVENT_VALUE_LEN];    // a string event's value (event_t.string_value)
     uint32_t pull_send_initialized; // Bit mask: 1 if the value is not known to the client (new subscription) and must be sent
+    uint32_t pull_send_deleted;     // Bit mask: 1 if a string event's file was removed: send Deleted with its last value
+    char last[EVENT_VALUE_LEN];     // a removed string event's last value
     uint32_t pull_notify;           // Bit mask: 1 if the client must be notified
 } event_shm_t;
 

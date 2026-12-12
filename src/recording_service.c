@@ -13,22 +13,27 @@
  */
 
 /*
- * Recording Control (ONVIF Recording Control Service, ver10/recording),
- * read operations, over the recorder raptor's rmr is: the recordings are
- * Recording Search's (recordings.c), the streams the recorder is set to
- * record and the tags on the card; each configured recording has one job,
- * whose source is the media profile of its stream (main the first profile,
- * sub the second). The recorder's configuration and state come from a
- * shell command, recording.state in onvif.json, which prints key=value
- * lines: enabled, mode, audio, stream, streams (its configuration) and
- * running, armed, writing (the running recorder).
+ * Recording Control (ONVIF Recording Control Service, ver10/recording)
+ * over the recorder raptor's rmr is: the recordings are Recording Search's
+ * (recordings.c), the streams the recorder is set to record and the tags on
+ * the card, and an empty one for each media profile's stream not recorded,
+ * on which a job can be created;
+ * each recorded stream has one job, whose source is the media profile of
+ * its stream (main the first profile, sub the second). The recorder's
+ * configuration and state come from a shell command, recording.state in
+ * onvif.json, which prints key=value lines: enabled, audio, stream,
+ * streams (its configuration) and running, armed (the running recorder).
  *
  * A job's Mode is Active when recording is enabled in the configuration,
  * else Idle; its State is Active while the recorder runs armed, Error when
- * it is enabled but not running or not armed, Idle when it is not enabled.
- * Recordings, tracks and jobs cannot be created, changed or deleted here
- * (DynamicRecordings and DynamicTracks are false); those operations fault
- * ter:ActionNotSupported.
+ * it is enabled but not running or not armed, Idle otherwise. With
+ * recording.control, a shell command, jobs are switched (SetRecordingJobMode:
+ * "mode Active|Idle"), created on an empty recording and deleted
+ * (CreateRecordingJob, DeleteRecordingJob: "streams <list>", the recorder's
+ * [recording] streams); the first stream's job, rmr's untagged one, is not
+ * deleted. Recordings and tracks cannot be created, changed or deleted
+ * (DynamicRecordings and DynamicTracks are false), nor job configurations
+ * changed; those operations fault ter:ActionNotSupported.
  */
 
 #define _DEFAULT_SOURCE
@@ -42,6 +47,7 @@
 #include "recordings.h"
 #include "utils.h"
 
+#include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -49,6 +55,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <sys/file.h>
 #include <sys/wait.h>
 
 extern service_context_t service_ctx;
@@ -56,9 +63,6 @@ extern service_context_t service_ctx;
 #define RECORDING_FILES "recording_service_files/"
 #define PROFILE_SOURCE "http://www.onvif.org/ver10/schema/Profile"
 #define JOB_PREFIX "RecordingJob"
-/* rmr records at most three streams (RMR_MAX_TRACKS); the service lists at
- * most MAX_RECS recordings, those on the card included */
-#define MAX_JOBS 3
 
 #define RECORDING_CAPABILITIES_ATTRS \
     "DynamicRecordings=\"false\" DynamicTracks=\"false\" Encoding=\"H264 H265 AAC G711 opus\" MaxRecordings=\"8\" MaxRecordingJobs=\"3\" " \
@@ -242,39 +246,115 @@ static void job_state_information(buf_t *b, int ri)
     }
 }
 
-/* Each job's state into its event file (tns1:RecordingConfig/JobState),
- * written when it changed: the notify server sends what changes. With
- * WITH_LIST, also the list of jobs the notify server makes events for. */
-void recording_write_job_states(int with_list)
+/* A job's state into its event file, when it differs. CREATE makes the
+ * file; without it only a file that exists is written, so that a reader
+ * with an older view of the jobs never brings back a deleted job's file. */
+static void write_job_file(int ri, int create)
 {
     char token[REC_TOKEN_LEN + 16], path[256], old[EVENT_VALUE_LEN];
-    const char *error;
-    FILE *list = NULL, *f;
+    const char *error, *state = job_state(&error);
+    FILE *f;
 
-    if (with_list) /* the job list at start: the jobs are the configured streams, no files needed */
+    job_token(ri, token, sizeof(token));
+    snprintf(path, sizeof(path), RECORDING_JOB_FILE "%s", token);
+    if (read_event_value(path, old, sizeof(old)) == 0 && strcmp(old, state) == 0)
+        return;
+    if (!(f = fopen(path, create ? "w" : "r+")))
+        return;
+    fprintf(f, "%s\n", state);
+    fflush(f);
+    if (ftruncate(fileno(f), ftell(f)) != 0)
+        log_error("Unable to truncate %s", path);
+    fclose(f);
+}
+
+/* Each job's state into its event file (tns1:RecordingConfig/JobState); the
+ * notify server sends what changes. With WITH_LIST (-r, before the notify
+ * server starts), also the list of jobs it makes events for: the recorded
+ * streams' and one per media profile's stream, recorded or not, under the
+ * tag rmr would give it, as a job may be created there later; and every
+ * file made anew, an absent job's removed. */
+void recording_write_job_states(int with_list)
+{
+    char token[REC_TOKEN_LEN + 16], path[256], tag[TAG_LEN];
+    FILE *list = NULL;
+
+    if (with_list) /* the jobs are the configured streams: no files needed */
         rec_skip_listing();
     rec_load();
-    if (with_list && !(list = fopen(RECORDING_JOBS_FILE ".new", "w")))
+    if (!with_list) {
+        for (int ri = 0; ri < rec_count; ri++)
+            if (rec_list[ri].configured)
+                write_job_file(ri, 0);
+        return;
+    }
+    if (!(list = fopen(RECORDING_JOBS_FILE ".new", "w")))
         log_error("Unable to write %s", RECORDING_JOBS_FILE);
     for (int ri = 0; ri < rec_count; ri++) {
-        if (!rec_list[ri].configured)
-            continue;
         job_token(ri, token, sizeof(token));
-        if (list)
-            fprintf(list, "%s\n", token);
-        snprintf(path, sizeof(path), RECORDING_JOB_FILE "%s", token);
-        const char *state = job_state(&error);
-        if (read_event_value(path, old, sizeof(old)) == 0 && strcmp(old, state) == 0)
-            continue;
-        if ((f = fopen(path, "w"))) {
-            fprintf(f, "%s\n", state);
-            fclose(f);
+        if (rec_list[ri].configured) {
+            if (list)
+                fprintf(list, "%s\n", token);
+            write_job_file(ri, 1);
+        } else {
+            snprintf(path, sizeof(path), RECORDING_JOB_FILE "%s", token);
+            unlink(path);
         }
+    }
+    for (int i = 0; list && i < 2; i++) {
+        const char *ring = i ? "sub" : "main";
+        if (!rec_profile_of_ring(ring))
+            continue;
+        rec_default_tag(ring, tag, sizeof(tag));
+        snprintf(token, sizeof(token), JOB_PREFIX "_%s", tag);
+        int listed = 0;
+        for (int ri = 0; ri < rec_count && !listed; ri++)
+            listed = rec_list[ri].configured && strcmp(rec_list[ri].tag, tag) == 0;
+        if (!listed)
+            fprintf(list, "%s\n", token);
     }
     if (list) {
         fclose(list);
         rename(RECORDING_JOBS_FILE ".new", RECORDING_JOBS_FILE);
     }
+}
+
+/* Whether the notify server has job TOKEN's events: in the list -r wrote,
+ * or, without a list, the events are not in use */
+static int job_listed(const char *token)
+{
+    char line[REC_TOKEN_LEN + 16];
+    FILE *f = fopen(RECORDING_JOBS_FILE, "r");
+    int found = 0;
+
+    if (!f)
+        return 1;
+    while (!found && fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        found = strcmp(line, token) == 0;
+    }
+    fclose(f);
+    return found;
+}
+
+/* Create and Delete one at a time. The reading calls take no lock: they
+ * only rewrite a job file that exists (write_job_file without CREATE), so
+ * none brings back the file of a job deleted meanwhile. */
+static int lock_jobs(void)
+{
+    int fd = open(RECORDING_EVENT_DIR "/recording_jobs.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+
+    if (fd >= 0 && flock(fd, LOCK_EX) != 0) {
+        close(fd);
+        fd = -1;
+    }
+    return fd;
+}
+
+static void unlock_jobs(int fd)
+{
+    if (fd >= 0)
+        close(fd);
 }
 
 static int fault_no_track(void)
@@ -308,6 +388,64 @@ static int arg_job(void)
 
     rec_load();
     return job_by_token(rec_node_text(rec_child(rec_op_node(), "JobToken"), buf, sizeof(buf)));
+}
+
+/* recording.control VERB ARG (ARG of letters, digits, "_", "-", ":" and
+ * ","); 0 when it ran and exited 0 */
+static int run_control(const char *verb, const char *arg)
+{
+    char cmd[1024];
+    int rc;
+
+    if (snprintf(cmd, sizeof(cmd), "%s %s %s >/dev/null 2>&1", service_ctx.recording.control, verb, arg) >= (int) sizeof(cmd)) {
+        log_error("recording.control is too long");
+        return -1;
+    }
+    rc = system(cmd);
+    if (rc == -1 || !WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
+        log_error("recording.control %s %s failed: %d", verb, arg, rc);
+        return -1;
+    }
+    return 0;
+}
+
+static int have_control(void)
+{
+    return service_ctx.recording.control && service_ctx.recording.control[0];
+}
+
+static int fault_action_failed(const char *reason)
+{
+    send_fault("recording_service", "Receiver", "ter:Action", "ter:ActionFailed", "Action failed", (char *) reason);
+    return -1;
+}
+
+static int fault_bad_configuration(const char *reason)
+{
+    send_fault("recording_service", "Sender", "ter:InvalidArgVal", "ter:BadConfiguration", "Bad configuration", (char *) reason);
+    return -1;
+}
+
+/* The media profile a job on recording RI can record (into SOURCES) and
+ * whether one can be created there: its own stream's profile for a recorded
+ * one; for the empty recording of a profile's stream not recorded, that
+ * profile, and a spare job while the recorder has room for a stream and the
+ * notify server has the job's JobState events (-r's list). A recording of
+ * the card's that is not recorded gets no job. */
+static int job_options(int ri, char *sources, size_t size)
+{
+    char token[REC_TOKEN_LEN + 16];
+    const char *p = rec_profile_of_ring(rec_list[ri].ring);
+
+    sources[0] = '\0';
+    if (!rec_list[ri].configured && !rec_list[ri].offered)
+        return 0;
+    if (p)
+        snprintf(sources, size, "%s", p);
+    if (rec_list[ri].configured || !p || rec_ring_recorded(rec_list[ri].ring))
+        return 0;
+    job_token(ri, token, sizeof(token));
+    return have_control() && rec_nstreams > 0 && rec_nstreams < MAX_STREAMS && job_listed(token);
 }
 
 /* ---------- operations ---------- */
@@ -426,13 +564,11 @@ int recording_get_recording_options()
 
     if (ri < 0)
         return rec_fault_no_recording("recording_service");
-    add(&b, "<trc:Options><trc:Job Spare=\"0\" CompatibleSources=\"");
-    for (int i = 0, first = 1; i < service_ctx.profiles_num && i < 2; i++)
-        if (service_ctx.profiles[i].name) {
-            add(&b, "%s%s", first ? "" : " ", service_ctx.profiles[i].name);
-            first = 0;
-        }
-    add(&b, "\"/><trc:Track SpareTotal=\"0\" SpareVideo=\"0\" SpareAudio=\"0\" SpareMetadata=\"0\"/></trc:Options>");
+    char sources[128];
+    int spare = job_options(ri, sources, sizeof(sources));
+
+    add(&b, "<trc:Options><trc:Job Spare=\"%d\" CompatibleSources=\"%s\"/>", spare, sources);
+    add(&b, "<trc:Track SpareTotal=\"0\" SpareVideo=\"0\" SpareAudio=\"0\" SpareMetadata=\"0\"/></trc:Options>");
     return respond("GetRecordingOptions", &b);
 }
 
@@ -442,8 +578,8 @@ int recording_get_recording_options()
  * stopped to match); without it the mode cannot be changed. */
 int recording_set_recording_job_mode()
 {
-    char mode[16], cmd[1024];
-    int ri = arg_job(), rc;
+    char mode[16];
+    int ri = arg_job();
 
     if (ri < 0)
         return fault_no_job();
@@ -452,7 +588,7 @@ int recording_set_recording_job_mode()
         send_fault("recording_service", "Sender", "ter:InvalidArgVal", "ter:BadMode", "Bad mode", "The mode is not Active or Idle");
         return -1;
     }
-    if (!service_ctx.recording.control || !service_ctx.recording.control[0]) {
+    if (!have_control()) {
         send_action_not_supported_fault("recording_service");
         return -1;
     }
@@ -460,16 +596,8 @@ int recording_set_recording_job_mode()
      * (the recorder down, say), which the control may put right */
     const char *error;
     if (strcmp(mode, job_mode()) != 0 || strcmp(mode, job_state(&error)) != 0) {
-        if (snprintf(cmd, sizeof(cmd), "%s mode %s >/dev/null 2>&1", service_ctx.recording.control, mode) >= (int) sizeof(cmd)) {
-            send_fault("recording_service", "Receiver", "ter:Action", "ter:ActionFailed", "Recording not switched", "recording.control is too long");
-            return -1;
-        }
-        rc = system(cmd);
-        if (rc == -1 || !WIFEXITED(rc) || WEXITSTATUS(rc) != 0) {
-            log_error("recording.control %s failed: %d", mode, rc);
-            send_fault("recording_service", "Receiver", "ter:Action", "ter:ActionFailed", "Recording not switched", "The recorder could not be switched");
-            return -1;
-        }
+        if (run_control("mode", mode) != 0)
+            return fault_action_failed("The recorder could not be switched");
         rec_refresh_state();
         recording_write_job_states(0);
     }
@@ -477,8 +605,126 @@ int recording_set_recording_job_mode()
     return respond("SetRecordingJobMode", &b);
 }
 
-/* Creating, changing and deleting recordings, tracks and jobs, exports:
- * not offered */
+/* A job on a profile's empty recording, from that profile: its stream added
+ * to the recorder's (as ring:tag, the recording's tag), and recording
+ * switched on for an Active job. The recorder has one switch, so the job's
+ * Mode is the recorder's after it. Run under the jobs' lock. */
+static int create_job(void)
+{
+    char token[REC_TOKEN_LEN + 16], mode[16], profile[64], spec[256], old[256];
+    mxml_node_t *conf = rec_child(rec_op_node(), "JobConfiguration");
+    mxml_node_t *source = conf ? rec_child(conf, "Source") : NULL;
+    mxml_node_t *st = source ? rec_child(source, "SourceToken") : NULL;
+    const char *type = st ? get_attribute(st, "Type") : NULL, *ring;
+    int ri;
+
+    rec_load();
+    ri = rec_by_token(conf ? rec_node_text(rec_child(conf, "RecordingToken"), token, sizeof(token)) : NULL);
+    if (ri < 0)
+        return rec_fault_no_recording("recording_service");
+    if (!have_control()) {
+        send_action_not_supported_fault("recording_service");
+        return -1;
+    }
+    rec_node_text(rec_child(conf, "Mode"), mode, sizeof(mode));
+    if (strcmp(mode, "Active") != 0 && strcmp(mode, "Idle") != 0)
+        return fault_bad_configuration("The mode is not Active or Idle");
+    rec_node_text(st ? rec_child(st, "Token") : NULL, profile, sizeof(profile));
+    if (!type || strcmp(type, PROFILE_SOURCE) != 0 || !(ring = rec_ring_of_profile(profile)))
+        return fault_bad_configuration("The source is not one of the device's media profiles");
+    job_token(ri, token, sizeof(token));
+    if (!rec_list[ri].offered || rec_nstreams >= MAX_STREAMS || !job_listed(token)) {
+        send_fault("recording_service", "Receiver", "ter:Action", "ter:MaxRecordingJobs", "No spare job", "The recording has no spare job");
+        return -1;
+    }
+    if (strcmp(ring, rec_list[ri].ring) != 0)
+        return fault_bad_configuration("The media profile is not the recording's");
+    if (rec_streams_spec(old, sizeof(old), NULL, NULL, NULL) != 0 || rec_streams_spec(spec, sizeof(spec), ring, rec_list[ri].tag, NULL) != 0)
+        return fault_bad_configuration("The recorder's streams would be too long");
+    if (run_control("streams", spec) != 0)
+        return fault_action_failed("The recorder's streams could not be changed");
+    if (strcmp(mode, "Active") == 0 && !rec_state.enabled && run_control("mode", "Active") != 0) {
+        /* not created after all: the streams put back */
+        if (run_control("streams", old) != 0)
+            log_error("recording: the recorder's streams could not be put back to %s", old);
+        return fault_action_failed("The recorder could not be switched");
+    }
+
+    snprintf(rec_streams[rec_nstreams].ring, TAG_LEN, "%s", ring);
+    snprintf(rec_streams[rec_nstreams].tag, TAG_LEN, "%s", rec_list[ri].tag);
+    rec_nstreams++;
+    rec_list[ri].configured = 1;
+    rec_list[ri].offered = 0;
+    rec_refresh_state();
+    write_job_file(ri, 1);
+
+    buf_t b = {0};
+    add(&b, "<trc:JobToken>%s</trc:JobToken><trc:JobConfiguration>", token);
+    job_configuration(&b, ri);
+    add(&b, "</trc:JobConfiguration>");
+    return respond("CreateRecordingJob", &b);
+}
+
+int recording_create_recording_job()
+{
+    int lock = lock_jobs(), rc = create_job();
+
+    unlock_jobs(lock);
+    return rc;
+}
+
+/* A job removed: its stream taken out of the recorder's, its event file
+ * removed. Not the first stream's, which rmr records untagged: the next
+ * would take its place and its recording's name; that job can be set Idle
+ * instead. Run under the jobs' lock. */
+static int delete_job(void)
+{
+    char token[REC_TOKEN_LEN + 16], spec[256], path[256];
+    int ri = arg_job();
+
+    if (ri < 0)
+        return fault_no_job();
+    if (!have_control()) {
+        send_action_not_supported_fault("recording_service");
+        return -1;
+    }
+    if (!rec_list[ri].tag[0]) {
+        send_fault("recording_service",
+                   "Receiver",
+                   "ter:Action",
+                   "ter:CannotDelete",
+                   "Cannot delete",
+                   "The recorder's first stream cannot be removed; SetRecordingJobMode Idle stops it");
+        return -1;
+    }
+    if (rec_streams_spec(spec, sizeof(spec), NULL, NULL, rec_list[ri].tag) != 0 || run_control("streams", spec) != 0)
+        return fault_action_failed("The recorder's streams could not be changed");
+
+    job_token(ri, token, sizeof(token));
+    snprintf(path, sizeof(path), RECORDING_JOB_FILE "%s", token);
+    unlink(path);
+    for (int i = 0; i < rec_nstreams; i++)
+        if (strcmp(rec_streams[i].tag, rec_list[ri].tag) == 0) {
+            memmove(&rec_streams[i], &rec_streams[i + 1], sizeof(rec_stream_t) * (size_t) (rec_nstreams - i - 1));
+            rec_nstreams--;
+            break;
+        }
+    rec_list[ri].configured = 0;
+
+    buf_t b = {0};
+    return respond("DeleteRecordingJob", &b);
+}
+
+int recording_delete_recording_job()
+{
+    int lock = lock_jobs(), rc = delete_job();
+
+    unlock_jobs(lock);
+    return rc;
+}
+
+/* Creating, changing and deleting recordings and tracks, changing a job's
+ * configuration, exports: not offered */
 int recording_unsupported(const char *method)
 {
     (void) method;
