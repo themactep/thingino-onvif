@@ -246,10 +246,6 @@ static void job_state_information(buf_t *b, int ri)
     }
 }
 
-/* Each job's state into its event file (tns1:RecordingConfig/JobState),
- * written when it changed: the notify server sends what changes, and a job
- * that does not exist has no file. With WITH_LIST, also the list of jobs
- * the notify server makes events for, those that may be created included. */
 /* A job's state into its event file, when it differs. CREATE makes the
  * file; without it only a file that exists is written, so that a reader
  * with an older view of the jobs never brings back a deleted job's file. */
@@ -341,7 +337,9 @@ static int job_listed(const char *token)
     return found;
 }
 
-/* Create and Delete one at a time, against the readers' file writes too */
+/* Create and Delete one at a time. The reading calls take no lock: they
+ * only rewrite a job file that exists (write_job_file without CREATE), so
+ * none brings back the file of a job deleted meanwhile. */
 static int lock_jobs(void)
 {
     int fd = open(RECORDING_EVENT_DIR "/recording_jobs.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
