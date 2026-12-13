@@ -1771,13 +1771,11 @@ int is_topic_in_expression(const char *topic_expression, char *topic)
 }
 
 /**
- * Construct URI with embedded authentication credentials if provided
+ * Construct a URI with the scoped snapshot key as a query parameter
  * @param output_buffer Buffer to store the constructed URI
  * @param buffer_size Size of the output buffer
  * @param uri_template URI template with %s placeholder for address
  * @param address IP address to substitute in the template
- * @param username Username for authentication (can be NULL or empty)
- * @param password Password for authentication (can be NULL or empty)
  * @return 0 on success, -1 on error
  */
 int construct_uri_with_token(char *output_buffer, size_t buffer_size, const char *uri_template, const char *address)
@@ -1793,21 +1791,24 @@ int construct_uri_with_token(char *output_buffer, size_t buffer_size, const char
         base_url[sizeof(base_url) - 1] = '\0';
     }
 
-    // Append API key as ?token= query parameter for HTTP snapshot URLs
-    const char *api_key_file = "/etc/thingino-api.key";
-    char api_key[256] = {0};
-    FILE *f = fopen(api_key_file, "r");
+    // Append the scoped snapshot key as a query parameter for HTTP snapshot
+    // URLs. This key opens the snapshot and MJPEG endpoints only; it is not
+    // the admin API key.
+    const char *key_file = "/etc/thingino-snapshot.key";
+    char key[256] = {0};
+    FILE *f = fopen(key_file, "r");
     if (f) {
-        if (fgets(api_key, sizeof(api_key), f)) {
-            char *end = api_key + strlen(api_key) - 1;
-            while (end >= api_key && (*end == '\n' || *end == '\r' || *end == ' '))
+        if (fgets(key, sizeof(key), f)) {
+            char *end = key + strlen(key) - 1;
+            while (end >= key && (*end == '\n' || *end == '\r' || *end == ' '))
                 *end-- = '\0';
         }
         fclose(f);
     }
 
-    if (api_key[0] != '\0') {
-        snprintf(output_buffer, buffer_size, "%s?token=%s", base_url, api_key);
+    if (key[0] != '\0') {
+        const char *sep = (strchr(base_url, '?') != NULL) ? "&" : "?";
+        snprintf(output_buffer, buffer_size, "%s%stoken=%s", base_url, sep, key);
     } else {
         strncpy(output_buffer, base_url, buffer_size - 1);
         output_buffer[buffer_size - 1] = '\0';
@@ -1827,12 +1828,6 @@ int construct_uri(char *output_buffer, size_t buffer_size, const char *uri_templ
     }
 
     return 0;
-}
-
-int construct_uri_with_credentials(
-    char *output_buffer, size_t buffer_size, const char *uri_template, const char *address, const char *username, const char *password)
-{
-    return construct_uri_with_token(output_buffer, buffer_size, uri_template, address);
 }
 
 /**

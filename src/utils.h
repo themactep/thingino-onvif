@@ -126,8 +126,6 @@ int set_video_codec(char *buffer, int buffer_len, int codec, int ver);
 int set_audio_codec(char *buffer, int buffer_len, int codec, int ver);
 int construct_uri(char *output_buffer, size_t buffer_size, const char *uri_template, const char *address);
 int construct_uri_with_token(char *output_buffer, size_t buffer_size, const char *uri_template, const char *address);
-int construct_uri_with_credentials(
-    char *output_buffer, size_t buffer_size, const char *uri_template, const char *address, const char *username, const char *password);
 
 topic_expressions_t *parseTopicExpression(const char *input);
 void free_topic_expression(topic_expressions_t *p);
